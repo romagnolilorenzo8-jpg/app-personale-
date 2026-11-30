@@ -348,6 +348,7 @@
       appuntamenti: await tutti("appuntamenti"),
       diario: await tutti("diario"),
       profilo: (await kv.get("profilo")) || {},
+      carte: (await kv.get("carte")) || [],
       cassaforte: { chiave: await kv.get("cassaforte") || null, voci: await tutti("password") } };
     const voci = [{ nome: "scrigno.json", blob: new Blob([JSON.stringify(manifest, null, 1)], { type: "application/json" }) }];
     for (const d of manifest.documenti) { const b = await blobDoc(d.id); if (b) voci.push({ nome: d.file, blob: b }); }
@@ -371,12 +372,21 @@
     for (const a of m.appuntamenti) await scrivi("appuntamenti", a);
     for (const x of m.diario || []) await scrivi("diario", x);
     if (m.profilo) await kv.set("profilo", m.profilo);
+    if (Array.isArray(m.carte)) await kv.set("carte", pulisciCarte(m.carte));
     for (const p of m.cassaforte?.voci || []) await scrivi("password", p);
     await kv.set("cassaforte", m.cassaforte?.chiave || undefined);
     await kv.set("inizializzato", true);
     chiave = null;
     return { cartelle: m.cartelle.length, documenti: m.documenti.length, appuntamenti: m.appuntamenti.length };
   }
+
+  /* ------------------------------------------------------------ carte fedeltà */
+  const pulisciCarte = (l) => (Array.isArray(l) ? l : []).slice(0, 300).filter((c) => c && String(c.numero || "").trim()).map((c) => ({
+    id: String(c.id || "").slice(0, 60) || Math.random().toString(36).slice(2), nome: String(c.nome || "Carta").slice(0, 60),
+    negozio: c.negozio ? String(c.negozio).slice(0, 30) : null, colore: /^#[0-9a-f]{6}$/i.test(c.colore || "") ? c.colore : null,
+    numero: String(c.numero).trim().slice(0, 200), formato: String(c.formato || "auto").slice(0, 12),
+    foto: typeof c.foto === "string" && c.foto.startsWith("data:image/") && c.foto.length < 500000 ? c.foto : null,
+    note: String(c.note || "").slice(0, 300), creata: String(c.creata || new Date().toISOString()).slice(0, 30), usata: +c.usata || 0 }));
 
   /* ------------------------------------------------------------ diario */
   const TIPI = ["film", "libro", "serie", "compleanno", "esame", "acquisto", "allenamento", "peso", "corsa"];
@@ -613,6 +623,11 @@
       if (M === "DELETE") { await togli("diario", vecchio.id); return { ok: true }; }
     }
 
+    // ---- carte fedeltà (tutte insieme, come il profilo)
+    if (path === "/api/carte") {
+      if (M === "PUT") { await kv.set("carte", pulisciCarte(B)); return { ok: true }; }
+      return (await kv.get("carte")) || [];
+    }
     // ---- profilo personale
     if (path === "/api/profilo") {
       if (M === "PUT") { await kv.set("profilo", { ...(B || {}) }); return { ok: true }; }

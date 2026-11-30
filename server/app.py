@@ -845,6 +845,8 @@ async def importa(request: Request, s: str = Depends(sessione)):
             n_diario += 1
         if m.get("profilo") and not imp_get(con, "profilo"):
             imp_set(con, "profilo", json.dumps(m["profilo"]))
+        if m.get("carte") and not imp_get(con, "carte"):
+            imp_set(con, "carte", json.dumps(_pulisci_carte(m["carte"])))
         if voci_chiare:
             f = Fernet(_chiavi_vault[s])
             ora = datetime.now(TZ).isoformat(timespec="seconds")
@@ -1216,6 +1218,36 @@ def modifica_voce_diario(vid: int, v: VoceDiario, _=Depends(sessione)):
     if not r:
         raise HTTPException(404)
     return _riga_diario(r)
+
+
+def _pulisci_carte(lista):
+    out = []
+    for c in (lista if isinstance(lista, list) else [])[:300]:
+        if not isinstance(c, dict) or not str(c.get("numero") or "").strip():
+            continue
+        foto = c.get("foto")
+        colore = c.get("colore")
+        out.append({"id": str(c.get("id") or uuid.uuid4().hex)[:60], "nome": str(c.get("nome") or "Carta")[:60],
+                    "negozio": str(c["negozio"])[:30] if c.get("negozio") else None,
+                    "colore": colore if isinstance(colore, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", colore) else None,
+                    "numero": str(c["numero"]).strip()[:200], "formato": str(c.get("formato") or "auto")[:12],
+                    "foto": foto if isinstance(foto, str) and foto.startswith("data:image/") and len(foto) < 500000 else None,
+                    "note": str(c.get("note") or "")[:300], "creata": str(c.get("creata") or "")[:30], "usata": _numero(c.get("usata")) or 0})
+    return out
+
+
+@app.get("/api/carte")
+def carte(_=Depends(sessione)):
+    with db() as con:
+        return json.loads(imp_get(con, "carte", "[]"))
+
+
+@app.put("/api/carte")
+async def salva_carte(request: Request, _=Depends(sessione)):
+    dati = await request.json()
+    with db() as con:
+        imp_set(con, "carte", json.dumps(_pulisci_carte(dati)))
+    return {"ok": True}
 
 
 @app.get("/api/profilo")

@@ -67,6 +67,12 @@ def test_flusso_completo():
                                     "extra": {"set": [{"kg": 20, "reps": 12}, {"kg": 30, "reps": 10}, {"kg": 40, "reps": 8}]}}).json()
     assert x["extra"] == {"kg": 40, "reps": 8, "serie": 3, "set": [{"kg": 20, "reps": 12}, {"kg": 30, "reps": 10}, {"kg": 40, "reps": 8}]}
     assert c.post("/api/diario", json={"tipo": "allenamento", "titolo": "X", "extra": {"set": [{"kg": 20, "reps": 0}]}}).status_code == 400
+    # carte fedelta: si salvano tutte insieme, i campi strani vengono puliti
+    assert c.get("/api/carte").json() == []
+    c.put("/api/carte", json=[{"id": "a1", "nome": "Coop", "negozio": "coop", "numero": " 2501234567890 ", "formato": "auto", "colore": "rosso", "foto": "http://x"},
+                               {"nome": "Vuota", "numero": ""}])
+    carte = c.get("/api/carte").json()
+    assert len(carte) == 1 and carte[0]["numero"] == "2501234567890" and carte[0]["colore"] is None and carte[0]["foto"] is None and carte[0]["negozio"] == "coop"
     # corsa: il passo medio lo calcola il server
     x = c.post("/api/diario", json={"tipo": "corsa", "titolo": "Corsa", "extra": {"km": 5, "secondi": 1680}}).json()
     assert x["extra"] == {"km": 5, "secondi": 1680, "passo": 336}

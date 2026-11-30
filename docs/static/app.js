@@ -562,8 +562,9 @@ function htmlProssimiColore(lista) {   // ogni appuntamento con il colore della 
   }).join("")}</div>`;
 }
 async function vistaHome() {
-  const [info, comp, appts, allen, corse] = await Promise.all([LOC ? api("/api/impostazioni") : Promise.resolve(null), api("/api/diario?tipo=compleanno"),
-    api("/api/appuntamenti"), api("/api/diario?tipo=allenamento"), api("/api/diario?tipo=corsa")]);
+  const [info, comp, appts, allen, corse, carteTutte] = await Promise.all([LOC ? api("/api/impostazioni") : Promise.resolve(null), api("/api/diario?tipo=compleanno"),
+    api("/api/appuntamenti"), api("/api/diario?tipo=allenamento"), api("/api/diario?tipo=corsa"), caricaCarte()]);
+  const carte = ordinaCarte(carteTutte);
   const compOggi = comp.filter((x) => infoComp(x).g <= 1);
   const ora = new Date().getHours(), oggi = new Date();
   const saluto = ora < 6 ? "Buonanotte" : ora < 13 ? "Buongiorno" : ora < 18 ? "Buon pomeriggio" : "Buonasera";
@@ -591,6 +592,9 @@ async function vistaHome() {
       <div class="col">
         <div class="sezione"><h2>Prossimi appuntamenti</h2><button class="link-btn" id="h-nuovo">＋ Nuovo</button></div>
         <div id="h-app"></div>
+        <div class="sezione"><h2>💳 Le mie carte</h2><a href="#/carte">${carte.length ? "Tutte ›" : "Apri ›"}</a></div>
+        <div class="carte-mini" id="h-carte">${carte.slice(0, 10).map((c) => `<button type="button" class="carta-btn" data-carta="${esc(c.id)}">${htmlCarta(c, "mini")}</button>`).join("")}
+          <button type="button" class="carta-btn" id="h-nuova-carta" aria-label="Aggiungi una carta"><span class="carta mini nuova"><span class="piu">＋</span>${carte.length ? "" : "<small>Aggiungi le tue carte fedeltà</small>"}</span></button></div>
         <a class="palestra-card" href="#/palestra"><span class="pc-ico">🏋️</span><div style="flex:1;min-width:0"><b>Palestra</b><div class="small muted">${palestraSub}</div></div><span class="dx">›</span></a>
         ${S.daSmistare ? `<a class="avviso" href="#/da-smistare"><div class="av-ico">📥</div><div style="flex:1"><b>${S.daSmistare} document${S.daSmistare === 1 ? "o" : "i"} da sistemare</b><div class="small muted">Tocca per metterl${S.daSmistare === 1 ? "o" : "i"} nella cartella giusta</div></div><span class="dx">›</span></a>` : ""}
         ${backupVecchio ? `<a class="avviso" href="#/altro"><div class="av-ico">💾</div><div style="flex:1"><b>Fai un backup</b><div class="small muted">${info.ultimo_backup ? "L'ultimo è del " + dataIt(info.ultimo_backup.slice(0, 10)) : "Non hai ancora salvato una copia"} — serve 1 minuto</div></div><span class="dx">›</span></a>` : ""}
@@ -604,6 +608,10 @@ async function vistaHome() {
     if (h === "pw") location.hash = "#/password";
   };
   $("#h-nuovo").onclick = () => schedaAppuntamento({}, render);
+  $("#h-carte").onclick = (e) => {
+    if (e.target.closest("#h-nuova-carta")) return aggiungiCarta(null, render);
+    const b = e.target.closest("[data-carta]"); if (b) mostraCarta(carte.find((c) => c.id === b.dataset.carta), render);
+  };
   // appuntamenti con i filtri
   let visibili = [];
   const disegnaApp = () => {
@@ -744,6 +752,212 @@ async function vistaCartelle() {
     await api("/api/cartelle", { method: "POST", json: { nome, padre: null } }); await caricaCartelle(); vistaCartelle();
   };
   fab(null, vistaCartelle);
+}
+
+/* ================================================================== CARTE FEDELTÀ (come Stocard, tutto salvato sul telefono) */
+// [chiave, nome, colore 1, colore 2, colore del testo] — solo colori e nome, il vero logo lo dà la foto della carta (facoltativa)
+const NEGOZI = [
+  ["coop", "Coop", "#e2001a", "#a30013", "#ffffff"], ["conad", "Conad", "#e30613", "#f08a00", "#ffffff"], ["esselunga", "Esselunga Fidaty", "#ffd500", "#f2b400", "#1d3f8f"],
+  ["carrefour", "Carrefour", "#0050aa", "#1d6fd6", "#ffffff"], ["despar", "Despar", "#00843d", "#00a650", "#ffffff"], ["eurospin", "Eurospin", "#0060ae", "#003f7d", "#ffd200"],
+  ["lidl", "Lidl Plus", "#0050aa", "#003a80", "#fff000"], ["pam", "Pam Panorama", "#d50032", "#9e0025", "#ffffff"], ["famila", "Famila", "#c8102e", "#8f0c21", "#ffffff"],
+  ["md", "MD", "#ffd100", "#ffb000", "#d0021b"], ["penny", "Penny", "#cd1719", "#9e1013", "#ffffff"], ["sicon", "Sì con te", "#e2001a", "#ff5a36", "#ffffff"],
+  ["tigota", "Tigotà", "#e4007c", "#ac005f", "#ffffff"], ["acquasapone", "Acqua & Sapone", "#0098d8", "#00699a", "#ffffff"], ["decathlon", "Decathlon", "#0082c3", "#005d8c", "#ffffff"],
+  ["ikea", "IKEA Family", "#0058a3", "#003d73", "#ffda1a"], ["mediaworld", "MediaWorld", "#df0000", "#1a1a1a", "#ffffff"], ["euronics", "Euronics", "#0050a0", "#00346b", "#ffe600"],
+  ["leroymerlin", "Leroy Merlin", "#78be20", "#4b8410", "#ffffff"], ["feltrinelli", "laFeltrinelli", "#e30613", "#a5000b", "#ffffff"], ["sephora", "Sephora", "#111111", "#3a3a3a", "#ffffff"],
+  ["douglas", "Douglas", "#0b0b0b", "#1d3b39", "#9bdcd2"], ["ovs", "OVS", "#00205b", "#001238", "#ffffff"], ["eni", "Eni Live", "#ffd200", "#f2b700", "#111111"],
+  ["q8", "Q8 Star", "#00468c", "#002f5e", "#ffcc00"], ["farmacia", "Farmacia", "#00a651", "#007a3d", "#ffffff"], ["biblioteca", "Biblioteca", "#6b4f3a", "#3d2e23", "#f5e6c8"],
+  ["palestra", "Palestra", "#111827", "#374151", "#22d3ee"],
+];
+const FORMATI_CODICE = [["auto", "Automatico"], ["EAN13", "EAN-13 (13 cifre)"], ["EAN8", "EAN-8 (8 cifre)"], ["UPC", "UPC-A (12 cifre)"], ["CODE128", "Code 128"],
+  ["CODE39", "Code 39"], ["ITF", "ITF (interleaved 2 of 5)"], ["codabar", "Codabar"], ["QR", "QR code"]];
+const DA_ZXING = { EAN_13: "EAN13", EAN_8: "EAN8", UPC_A: "UPC", UPC_E: "UPCE", CODE_128: "CODE128", CODE_39: "CODE39", ITF: "ITF", CODABAR: "codabar", QR_CODE: "QR" };
+
+const caricaCarte = async () => (await api("/api/carte")) || [];
+const salvaCarte = (l) => api("/api/carte", { method: "PUT", json: l });
+const ordinaCarte = (l) => l.slice().sort((a, b) => (b.usata || 0) - (a.usata || 0) || a.nome.localeCompare(b.nome));
+const negozioDi = (c) => NEGOZI.find((n) => n[0] === c.negozio);
+function stileCarta(c) {
+  const n = negozioDi(c), a = n ? n[2] : c.colore || "#2563eb";
+  return `--ca:${a};--cb:${n ? n[3] : `color-mix(in srgb, ${a} 62%, #000)`};--ct:${n ? n[4] : "#ffffff"}`;
+}
+const ultime4 = (s) => { s = String(s || "").replace(/\s/g, ""); return s.length > 4 ? `•••• ${s.slice(-4)}` : s; };
+const spazia = (s) => String(s || "").replace(/\s/g, "").replace(/(.{4})(?=.)/g, "$1 ");
+const htmlCarta = (c, cls = "") => `<span class="carta ${cls} ${c.foto ? "con-foto" : ""}" style="${stileCarta(c)}">${c.foto ? `<img src="${esc(c.foto)}" alt="">` : ""}
+  <span class="carta-nome">${esc(c.nome || "Carta")}</span>${c.numero ? `<span class="carta-num">${esc(ultime4(c.numero))}</span>` : ""}</span>`;
+
+/* codici: controllo la cifra finale per capire se il numero è un EAN */
+const cifraOk = (s) => { const d = s.slice(0, -1).split("").reverse().map(Number); const t = d.reduce((a, x, i) => a + x * (i % 2 ? 1 : 3), 0); return (10 - (t % 10)) % 10 === +s.slice(-1); };
+function formatoCarta(c) {
+  if (c.formato && c.formato !== "auto") return c.formato;
+  const n = String(c.numero || "").replace(/\s/g, "");
+  if (/^\d+$/.test(n) && cifraOk(n)) { if (n.length === 13) return "EAN13"; if (n.length === 8) return "EAN8"; if (n.length === 12) return "UPC"; }
+  return "CODE128";
+}
+function caricaScript(src, globale) {
+  if (window[globale]) return Promise.resolve();
+  return new Promise((ok, ko) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => ko(new Error("Componente non disponibile")); document.head.appendChild(s); });
+}
+async function disegnaCodice(el, c) {
+  const num = String(c.numero || "").replace(/\s/g, "");
+  if (!num) { el.innerHTML = ""; return; }
+  const f = formatoCarta(c);
+  if (f === "QR") {
+    await caricaScript("static/qrcode.js", "qrcode");
+    const q = window.qrcode(0, "M"); q.addData(num); q.make();
+    el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); el.classList.add("qr"); return;
+  }
+  await caricaScript("static/barcode.min.js", "JsBarcode");
+  el.classList.remove("qr");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); el.replaceChildren(svg);
+  const opz = { format: f, displayValue: false, margin: 10, height: 110, width: 2, background: "#ffffff", lineColor: "#000000" };
+  let valido = true;
+  try { window.JsBarcode(svg, num, { ...opz, valid: (v) => { valido = v; } }); } catch { valido = false; }
+  if (!valido) window.JsBarcode(svg, num, { ...opz, format: "CODE128" });   // numero non adatto a quel tipo: uso il Code 128
+  const w = svg.getAttribute("width"), h = svg.getAttribute("height");
+  svg.setAttribute("viewBox", `0 0 ${parseFloat(w)} ${parseFloat(h)}`); svg.removeAttribute("width"); svg.removeAttribute("height");
+}
+
+/* lettore di codici a barre (fotocamera o foto), caricato solo quando serve */
+function suggerimentiZxing() {
+  const h = new Map(), F = window.ZXing.BarcodeFormat;
+  h.set(window.ZXing.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.CODABAR, F.QR_CODE, F.DATA_MATRIX, F.PDF_417, F.AZTEC]);
+  h.set(window.ZXing.DecodeHintType.TRY_HARDER, true);
+  return h;
+}
+const risultato = (r) => { const nome = window.ZXing.BarcodeFormat[r.getBarcodeFormat()]; return { testo: r.getText(), formato: DA_ZXING[nome] || null, nomeFormato: nome }; };
+function scansionaCodice() {
+  return new Promise((risolvi) => {
+    let fatto = false, lettore = null;
+    const fine = (x) => { if (fatto) return; fatto = true; try { lettore?.reset(); } catch { /* */ } v.remove(); risolvi(x); };
+    const v = foglio(`<h3>📷 Scansiona la carta ${xBtn}</h3>
+      <div class="scanner"><video id="sc-video" playsinline muted autoplay></video><div class="sc-mirino"></div><div class="sc-stato" id="sc-stato">Avvio la fotocamera…</div></div>
+      <p class="small muted" style="margin:8px 2px">Inquadra il codice a barre (o il QR) della carta: lo leggo da solo.</p>
+      <button type="button" class="btn sec block" id="sc-foto">🖼️ Leggilo da una foto</button>`, { onClose: () => fine(null) });
+    const stato = (t) => { const s = $("#sc-stato", v); if (s) s.textContent = t; };
+    caricaScript("static/zxing.min.js", "ZXing").then(async () => {
+      if (fatto) return;
+      if (!navigator.mediaDevices?.getUserMedia) return stato("Fotocamera non disponibile: usa una foto.");
+      lettore = new window.ZXing.BrowserMultiFormatReader(suggerimentiZxing(), 250);
+      try {
+        await lettore.decodeFromConstraints({ video: { facingMode: "environment" } }, $("#sc-video", v), (r) => { if (r && !fatto) { navigator.vibrate?.(40); fine(risultato(r)); } });
+        stato("");
+      } catch { stato("Non posso usare la fotocamera: consenti l'accesso, oppure usa una foto."); }
+    }).catch((e) => stato(e.message));
+    $("#sc-foto", v).onclick = () => {
+      const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
+      inp.onchange = async () => {
+        const file = inp.files[0]; if (!file) return;
+        stato("Leggo la foto…");
+        try {
+          await caricaScript("static/zxing.min.js", "ZXing");
+          const url = URL.createObjectURL(file);
+          try { fine(risultato(await new window.ZXing.BrowserMultiFormatReader(suggerimentiZxing()).decodeFromImageUrl(url))); } finally { URL.revokeObjectURL(url); }
+        } catch { stato(""); toast("Non riesco a leggere il codice: fai la foto più da vicino, dritta e con luce", 4000); }
+      };
+      inp.click();
+    };
+  });
+}
+
+/* pagina con tutte le carte */
+async function vistaCarte() {
+  const carte = ordinaCarte(await caricaCarte());
+  app.innerHTML = `<div class="top"><a class="iconbtn" href="#/" aria-label="Indietro">‹</a><h1>Carte fedeltà<small>${carte.length ? `${carte.length} cart${carte.length === 1 ? "a" : "e"} · funzionano anche senza internet` : "Come nel portafoglio, ma sul telefono"}</small></h1></div>
+    ${carte.length > 4 ? `<div class="cerca"><input type="search" id="q-carte" placeholder="Cerca una carta…"></div>` : ""}
+    <div class="carte-griglia" id="carte">${carte.map((c) => `<button type="button" class="carta-btn" data-carta="${esc(c.id)}" data-nome="${esc(c.nome.toLowerCase())}">${htmlCarta(c)}</button>`).join("")}
+      <button type="button" class="carta-btn" id="nuova-carta"><span class="carta nuova"><span class="piu">＋</span><b>Aggiungi una carta</b><small>Coop, Conad, Esselunga…</small></span></button></div>`;
+  $("#carte").onclick = (e) => {
+    if (e.target.closest("#nuova-carta")) return aggiungiCarta(null, vistaCarte);
+    const b = e.target.closest("[data-carta]"); if (b) mostraCarta(carte.find((c) => c.id === b.dataset.carta), vistaCarte);
+  };
+  $("#q-carte") && ($("#q-carte").oninput = (e) => { const q = e.target.value.toLowerCase().trim(); $$("#carte [data-carta]").forEach((b) => (b.hidden = q && !b.dataset.nome.includes(q))); });
+}
+
+/* una carta aperta: codice grande da mostrare alla cassa */
+async function mostraCarta(c, dopo) {
+  let blocco = null;
+  const v = foglio(`<div class="mc">${htmlCarta(c, "grande")}
+    <div class="mc-codice"><div class="mc-svg" id="mc-svg"></div><div class="mc-num">${esc(spazia(c.numero))}</div></div>
+    <p class="small muted mc-aiuto">Mostralo alla cassa. Se il lettore non lo legge, alza la luminosità dello schermo.</p>
+    ${c.note ? `<p class="mc-note">📝 ${esc(c.note)}</p>` : ""}
+    <div class="azioni"><button class="btn sec" id="mc-copia">📋 Copia numero</button><button class="btn sec" id="mc-mod">✏️ Modifica</button></div>
+    <button class="btn block" data-chiudi style="margin-top:8px">Fatto</button></div>`, { classe: "foglio-carta", onClose: () => { blocco?.release?.().catch(() => {}); } });
+  $("#mc-copia", v).onclick = () => copia(c.numero, "Numero copiato");
+  $("#mc-mod", v).onclick = () => { v.chiudi(); moduloCarta(c, dopo); };
+  try { await disegnaCodice($("#mc-svg", v), c); } catch (e) { $("#mc-svg", v).innerHTML = `<div class="small muted" style="padding:20px">${esc(e.message)}</div>`; }
+  try { blocco = await navigator.wakeLock?.request("screen"); } catch { /* lo schermo può spegnersi: pazienza */ }
+  const l = await caricaCarte(), x = l.find((y) => y.id === c.id);   // la più usata va per prima
+  if (x) { x.usata = Date.now(); await salvaCarte(l); }
+}
+
+/* nuova carta: prima il negozio, poi numero (scansionato o scritto) */
+function aggiungiCarta(c, dopo) {
+  if (c) return moduloCarta(c, dopo);
+  const v = foglio(`<h3>💳 Nuova carta ${xBtn}</h3>
+    <div class="cerca" style="margin-bottom:12px"><input type="search" id="ng-q" placeholder="Cerca il negozio…" autocomplete="off"></div>
+    <div class="negozi" id="negozi">
+      <button type="button" class="ng" data-ng=""><span class="carta mini altra"><span class="carta-nome">＋ Altra carta</span></span></button>
+      ${NEGOZI.map((n) => `<button type="button" class="ng" data-ng="${n[0]}" data-nome="${esc(n[1].toLowerCase())}">${htmlCarta({ negozio: n[0], nome: n[1] }, "mini")}</button>`).join("")}</div>`);
+  $("#ng-q", v).oninput = (e) => { const q = e.target.value.toLowerCase().trim(); $$("#negozi [data-nome]", v).forEach((b) => (b.hidden = q && !b.dataset.nome.includes(q))); };
+  $("#negozi", v).onclick = (e) => {
+    const b = e.target.closest("[data-ng]"); if (!b) return;
+    const n = NEGOZI.find((x) => x[0] === b.dataset.ng), q = $("#ng-q", v).value.trim();
+    v.remove();
+    moduloCarta({ negozio: n ? n[0] : null, nome: n ? n[1] : q ? q[0].toUpperCase() + q.slice(1) : "", colore: "#2563eb", formato: "auto", numero: "" }, dopo, true);
+  };
+  setTimeout(() => $("#ng-q", v)?.focus(), 80);
+}
+function moduloCarta(c, dopo, nuova = false) {
+  let foto = c.foto || null;
+  const v = foglio(`<h3>${nuova ? "Nuova carta" : "Modifica carta"} ${xBtn}</h3>
+    <div class="anteprima-carta" id="cf-ant"></div>
+    <label class="campo"><span>Nome</span><input type="text" id="cf-nome" value="${esc(c.nome || "")}" placeholder="Es. Coop, Biblioteca, Palestra"></label>
+    <div class="campo"><span>Numero della carta</span><div class="riga" style="gap:8px"><input type="text" id="cf-num" value="${esc(c.numero || "")}" autocomplete="off" autocapitalize="off" placeholder="Scansiona o scrivi il numero" style="flex:1">
+      <button type="button" class="btn sec" id="cf-scan" style="flex:none">📷 Scansiona</button></div></div>
+    <div class="mc-svg prova" id="cf-prova"></div>
+    <label class="campo"><span>Tipo di codice</span><select id="cf-form">${FORMATI_CODICE.map(([k, t]) => `<option value="${k}" ${k === (c.formato || "auto") ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+    ${c.negozio ? "" : `<label class="campo"><span>Colore</span><input type="color" id="cf-col" value="${esc(c.colore || "#2563eb")}"></label>`}
+    <div class="campo"><span>Foto della carta <i class="muted">(facoltativa: così vedi il vero logo)</i></span>
+      <div class="riga" style="gap:8px"><button type="button" class="btn sec" id="cf-foto">📷 ${foto ? "Cambia foto" : "Aggiungi foto"}</button><button type="button" class="btn sec" id="cf-via-foto" ${foto ? "" : "hidden"}>Togli</button></div></div>
+    <label class="campo"><span>Note <i class="muted">(facoltativo)</i></span><input type="text" id="cf-note" value="${esc(c.note || "")}" placeholder="Es. tessera di mamma, PIN, punti…"></label>
+    <button class="btn block" id="cf-salva">Salva</button>
+    ${nuova ? "" : `<button type="button" class="btn danger block" id="cf-del" style="margin-top:8px">🗑️ Elimina carta</button>`}`);
+  const q = (s) => $(s, v);
+  const attuale = () => ({ ...c, nome: q("#cf-nome").value.trim() || "Carta", numero: q("#cf-num").value.trim(), formato: q("#cf-form").value, colore: q("#cf-col")?.value || c.colore || null, foto, note: q("#cf-note").value.trim() });
+  let tm;
+  const aggiorna = () => {
+    const x = attuale();
+    q("#cf-ant").innerHTML = htmlCarta(x, "grande");
+    clearTimeout(tm); tm = setTimeout(() => disegnaCodice(q("#cf-prova"), x).catch(() => {}), 150);
+  };
+  ["#cf-nome", "#cf-num", "#cf-form", "#cf-col"].forEach((s) => q(s) && q(s).addEventListener("input", aggiorna));
+  q("#cf-scan").onclick = async () => {
+    const r = await scansionaCodice(); if (!r) return;
+    q("#cf-num").value = r.testo;
+    if (r.formato) q("#cf-form").value = r.formato;
+    else { q("#cf-form").value = "CODE128"; toast(`Codice di tipo ${r.nomeFormato}: lo mostro come Code 128`, 4000); }
+    toast("✅ Codice letto"); aggiorna();
+  };
+  q("#cf-foto").onclick = () => {
+    const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
+    inp.onchange = async () => { if (!inp.files[0]) return; foto = await window.Copertine.riduci(inp.files[0], 720); q("#cf-via-foto").hidden = false; q("#cf-foto").textContent = "📷 Cambia foto"; aggiorna(); };
+    inp.click();
+  };
+  q("#cf-via-foto").onclick = () => { foto = null; q("#cf-via-foto").hidden = true; q("#cf-foto").textContent = "📷 Aggiungi foto"; aggiorna(); };
+  q("#cf-salva").onclick = async () => {
+    const x = attuale();
+    if (!x.numero) { toast("Scansiona o scrivi il numero della carta"); q("#cf-num").focus(); return; }
+    const l = await caricaCarte();
+    if (nuova) l.push({ ...x, id: crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2), creata: new Date().toISOString(), usata: Date.now() });
+    else { const i = l.findIndex((y) => y.id === c.id); if (i >= 0) l[i] = { ...l[i], ...x }; }
+    try { await salvaCarte(l); v.chiudi(); toast(nuova ? "💳 Carta aggiunta" : "✅ Salvata"); if (dopo) dopo(); }
+    catch (err) { toast("⚠️ " + err.message); }
+  };
+  q("#cf-del") && (q("#cf-del").onclick = async () => {
+    if (!(await conferma(`Eliminare la carta “${c.nome}”?`))) return;
+    await salvaCarte((await caricaCarte()).filter((y) => y.id !== c.id)); v.chiudi(); toast("🗑️ Carta eliminata"); if (dopo) dopo();
+  });
+  aggiorna();
 }
 
 /* ================================================================== CALENDARIO */
@@ -2803,7 +3017,7 @@ async function renderPagina() {
   $$(".velo, .visore").forEach((v) => v.remove());
   const h = decodeURIComponent(location.hash.slice(2));
   const [sez, arg] = [h.split("/")[0], h.split("/").slice(1).join("/")];
-  const tab = { "": "home", c: "cartelle", cerca: "cartelle", raccolta: "cartelle", scadenze: "cartelle", "da-smistare": "cartelle", password: "cartelle", io: "cartelle", palestra: "home", corsa: "home", corpo: "home", allenamento: "home" }[sez] || sez;
+  const tab = { "": "home", c: "cartelle", cerca: "cartelle", raccolta: "cartelle", scadenze: "cartelle", "da-smistare": "cartelle", password: "cartelle", io: "cartelle", palestra: "home", corsa: "home", corpo: "home", allenamento: "home", carte: "home" }[sez] || sez;
   document.body.classList.toggle("in-chat", sez === "chat");
   $$("#tabbar a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
   scrollTo(0, 0);
@@ -2819,6 +3033,7 @@ async function renderPagina() {
     else if (sez === "corsa") await vistaCorsa();
     else if (sez === "corpo") await vistaCorpo();
     else if (sez === "cartelle") await vistaCartelle();
+    else if (sez === "carte") await vistaCarte();
     else if (sez === "allenamento") await vistaAllenamento(arg);
     else if (sez === "chat") vistaChat(arg || "");
     else if (sez === "altro") await (LOC ? vistaAltroLocale() : vistaAltroServer());
