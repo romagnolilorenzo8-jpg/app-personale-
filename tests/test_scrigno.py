@@ -73,6 +73,14 @@ def test_flusso_completo():
                                {"nome": "Vuota", "numero": ""}])
     carte = c.get("/api/carte").json()
     assert len(carte) == 1 and carte[0]["numero"] == "2501234567890" and carte[0]["colore"] is None and carte[0]["foto"] is None and carte[0]["negozio"] == "coop"
+    # pagamenti: cartella con le categorie e dati puliti
+    cart = c.get("/api/cartelle").json()["cartelle"]
+    radice = next(x for x in cart if x["nome"] == "Pagamenti" and x["padre"] is None)
+    assert radice["tipo"] == "pagamenti" and {"Università", "Multe"} <= {x["nome"] for x in cart if x["padre"] == radice["id"]}
+    c.put("/api/pagamenti", json=[{"id": "p1", "titolo": "2a rata tasse", "importo": "156.5", "scadenza": "2026-12-15", "codice": "302000000000000000", "pagato": False},
+                                  {"titolo": "Multa", "importo": 42, "codice": "123", "scadenza": "ieri"}, {"titolo": ""}])
+    pg = c.get("/api/pagamenti").json()
+    assert len(pg) == 2 and pg[0]["importo"] == 156.5 and pg[0]["codice"] == "302000000000000000" and pg[1]["codice"] is None and pg[1]["scadenza"] is None
     # corsa: il passo medio lo calcola il server
     x = c.post("/api/diario", json={"tipo": "corsa", "titolo": "Corsa", "extra": {"km": 5, "secondi": 1680}}).json()
     assert x["extra"] == {"km": 5, "secondi": 1680, "passo": 336}

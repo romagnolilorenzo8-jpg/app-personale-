@@ -184,6 +184,14 @@ def init_db():
                     if not con.execute("SELECT 1 FROM cartelle WHERE padre=? AND nome=?", (c["id"], sub)).fetchone():
                         con.execute("INSERT INTO cartelle (nome, padre, icona, ordine) VALUES (?,?,?,?)", (sub, c["id"], ic, o))
             imp_set(con, "lavori_v1", "1")
+        if not imp_get(con, "pagamenti_v1"):
+            r = con.execute("SELECT id FROM cartelle WHERE padre IS NULL AND (tipo='pagamenti' OR lower(nome)='pagamenti')").fetchone()
+            r_id = r["id"] if r else con.execute("INSERT INTO cartelle (nome, padre, icona, ordine, tipo, note) VALUES ('Pagamenti', NULL, '💶', 6, 'pagamenti', '[]')").lastrowid
+            con.execute("UPDATE cartelle SET tipo='pagamenti' WHERE id=?", (r_id,))
+            for i, (nome, icona) in enumerate([('Università', '🎓'), ('Multe', '🚓'), ('Tasse e tributi', '🏛️'), ('Bollette', '💡'), ('Sanità e ticket', '🩺'), ('Altro', '📌')]):
+                if not con.execute("SELECT 1 FROM cartelle WHERE padre=? AND lower(nome)=lower(?)", (r_id, nome)).fetchone():
+                    con.execute("INSERT INTO cartelle (nome, padre, icona, ordine) VALUES (?,?,?,?)", (nome, r_id, icona, i))
+            imp_set(con, "pagamenti_v1", "1")
         if not imp_get(con, "inventari_v1"):
             inv = con.execute("SELECT id FROM cartelle WHERE tipo='lavoro' AND lower(nome)='inventari'").fetchone()
             if inv:
@@ -847,6 +855,8 @@ async def importa(request: Request, s: str = Depends(sessione)):
             imp_set(con, "profilo", json.dumps(m["profilo"]))
         if m.get("carte") and not imp_get(con, "carte"):
             imp_set(con, "carte", json.dumps(_pulisci_carte(m["carte"])))
+        if m.get("pagamenti") and not imp_get(con, "pagamenti"):
+            imp_set(con, "pagamenti", json.dumps(_pulisci_pagamenti(m["pagamenti"])))
         if voci_chiare:
             f = Fernet(_chiavi_vault[s])
             ora = datetime.now(TZ).isoformat(timespec="seconds")
@@ -1234,6 +1244,36 @@ def _pulisci_carte(lista):
                     "foto": foto if isinstance(foto, str) and foto.startswith("data:image/") and len(foto) < 500000 else None,
                     "note": str(c.get("note") or "")[:300], "creata": str(c.get("creata") or "")[:30], "usata": _numero(c.get("usata")) or 0})
     return out
+
+
+def _pulisci_pagamenti(lista):
+    giorno = lambda d: d if isinstance(d, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) else None
+    intero = lambda v: int(v) if isinstance(v, (int, float)) or (isinstance(v, str) and v.isdigit()) else None
+    out = []
+    for x in (lista if isinstance(lista, list) else [])[:2000]:
+        if not isinstance(x, dict) or not str(x.get("titolo") or "").strip():
+            continue
+        imp = _numero(x.get("importo"))
+        out.append({"id": str(x.get("id") or uuid.uuid4().hex)[:60], "titolo": str(x["titolo"]).strip()[:120], "cartella": intero(x.get("cartella")),
+                    "importo": imp, "scadenza": giorno(x.get("scadenza")), "pagato": bool(x.get("pagato")),
+                    "data_pagamento": giorno(x.get("data_pagamento")) if x.get("pagato") else None,
+                    "codice": str(x["codice"]) if re.fullmatch(r"\d{18}", str(x.get("codice") or "")) else None, "ente": str(x.get("ente") or "")[:120],
+                    "doc": intero(x.get("doc")) or None, "note": str(x.get("note") or "")[:300], "creato": str(x.get("creato") or "")[:30]})
+    return out
+
+
+@app.get("/api/pagamenti")
+def pagamenti(_=Depends(sessione)):
+    with db() as con:
+        return json.loads(imp_get(con, "pagamenti", "[]"))
+
+
+@app.put("/api/pagamenti")
+async def salva_pagamenti(request: Request, _=Depends(sessione)):
+    dati = await request.json()
+    with db() as con:
+        imp_set(con, "pagamenti", json.dumps(_pulisci_pagamenti(dati)))
+    return {"ok": True}
 
 
 @app.get("/api/carte")
