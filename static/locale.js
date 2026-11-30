@@ -173,6 +173,19 @@
       t.onabort = () => rej(t.error);
     }));
   }
+  /* "Pagamenti" con le sue categorie (pagoPA dell'università, multe, tasse…) */
+  const CATEGORIE_PAG = [['Università', '🎓'], ['Multe', '🚓'], ['Tasse e tributi', '🏛️'], ['Bollette', '💡'], ['Sanità e ticket', '🩺'], ['Altro', '📌']];
+  async function cartellePagamenti() {
+    if (await kv.get("pagamenti_v1")) return;
+    const cart = await tutti("cartelle");
+    let r = cart.find((c) => c.padre == null && (c.tipo === "pagamenti" || c.nome.toLowerCase() === "pagamenti"));
+    if (!r) r = { id: await aggiungi("cartelle", { nome: "Pagamenti", icona: "💶", padre: null, ordine: 6, tipo: "pagamenti", note: [] }) };
+    else if (r.tipo !== "pagamenti") { r.tipo = "pagamenti"; await scrivi("cartelle", r); }
+    const figli = cart.filter((c) => c.padre === r.id).map((c) => c.nome.toLowerCase());
+    for (let i = 0; i < CATEGORIE_PAG.length; i++)
+      if (!figli.includes(CATEGORIE_PAG[i][0].toLowerCase())) await aggiungi("cartelle", { nome: CATEGORIE_PAG[i][0], icona: CATEGORIE_PAG[i][1], padre: r.id, ordine: i });
+    await kv.set("pagamenti_v1", true);
+  }
   async function preparaArchivio() {
     await seminaCartelle();
     await unisciDoppioni();
@@ -180,6 +193,7 @@
     await cartelleLavori();
     await cartelleInventari();
     await riquadriLavori();
+    await cartellePagamenti();
   }
 
   async function discendenti(id) {
@@ -349,6 +363,7 @@
       diario: await tutti("diario"),
       profilo: (await kv.get("profilo")) || {},
       carte: (await kv.get("carte")) || [],
+      pagamenti: (await kv.get("pagamenti")) || [],
       cassaforte: { chiave: await kv.get("cassaforte") || null, voci: await tutti("password") } };
     const voci = [{ nome: "scrigno.json", blob: new Blob([JSON.stringify(manifest, null, 1)], { type: "application/json" }) }];
     for (const d of manifest.documenti) { const b = await blobDoc(d.id); if (b) voci.push({ nome: d.file, blob: b }); }
@@ -373,12 +388,23 @@
     for (const x of m.diario || []) await scrivi("diario", x);
     if (m.profilo) await kv.set("profilo", m.profilo);
     if (Array.isArray(m.carte)) await kv.set("carte", pulisciCarte(m.carte));
+    if (Array.isArray(m.pagamenti)) await kv.set("pagamenti", pulisciPagamenti(m.pagamenti));
     for (const p of m.cassaforte?.voci || []) await scrivi("password", p);
     await kv.set("cassaforte", m.cassaforte?.chiave || undefined);
     await kv.set("inizializzato", true);
     chiave = null;
     return { cartelle: m.cartelle.length, documenti: m.documenti.length, appuntamenti: m.appuntamenti.length };
   }
+
+  /* ------------------------------------------------------------ pagamenti */
+  const giorno = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || "") ? d : null);
+  const pulisciPagamenti = (l) => (Array.isArray(l) ? l : []).slice(0, 2000).filter((x) => x && String(x.titolo || "").trim()).map((x) => ({
+    id: String(x.id || "").slice(0, 60) || Math.random().toString(36).slice(2), titolo: String(x.titolo).trim().slice(0, 120),
+    cartella: Number.isInteger(+x.cartella) && x.cartella !== null && x.cartella !== "" ? +x.cartella : null,
+    importo: x.importo == null || x.importo === "" || isNaN(+x.importo) ? null : Math.round(+x.importo * 100) / 100,
+    scadenza: giorno(x.scadenza), pagato: !!x.pagato, data_pagamento: x.pagato ? giorno(x.data_pagamento) : null,
+    codice: /^\d{18}$/.test(String(x.codice || "")) ? String(x.codice) : null, ente: String(x.ente || "").slice(0, 120),
+    doc: Number.isInteger(+x.doc) && x.doc ? +x.doc : null, note: String(x.note || "").slice(0, 300), creato: String(x.creato || new Date().toISOString()).slice(0, 30) }));
 
   /* ------------------------------------------------------------ carte fedeltà */
   const pulisciCarte = (l) => (Array.isArray(l) ? l : []).slice(0, 300).filter((c) => c && String(c.numero || "").trim()).map((c) => ({
@@ -623,6 +649,11 @@
       if (M === "DELETE") { await togli("diario", vecchio.id); return { ok: true }; }
     }
 
+    // ---- pagamenti (tutti insieme)
+    if (path === "/api/pagamenti") {
+      if (M === "PUT") { await kv.set("pagamenti", pulisciPagamenti(B)); return { ok: true }; }
+      return (await kv.get("pagamenti")) || [];
+    }
     // ---- carte fedeltà (tutte insieme, come il profilo)
     if (path === "/api/carte") {
       if (M === "PUT") { await kv.set("carte", pulisciCarte(B)); return { ok: true }; }

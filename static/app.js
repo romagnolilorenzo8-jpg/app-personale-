@@ -562,8 +562,9 @@ function htmlProssimiColore(lista) {   // ogni appuntamento con il colore della 
   }).join("")}</div>`;
 }
 async function vistaHome() {
-  const [info, comp, appts, allen, corse, carteTutte] = await Promise.all([LOC ? api("/api/impostazioni") : Promise.resolve(null), api("/api/diario?tipo=compleanno"),
-    api("/api/appuntamenti"), api("/api/diario?tipo=allenamento"), api("/api/diario?tipo=corsa"), caricaCarte()]);
+  const [info, comp, appts, allen, corse, carteTutte, pagamenti] = await Promise.all([LOC ? api("/api/impostazioni") : Promise.resolve(null), api("/api/diario?tipo=compleanno"),
+    api("/api/appuntamenti"), api("/api/diario?tipo=allenamento"), api("/api/diario?tipo=corsa"), caricaCarte(), caricaPagamenti()]);
+  const urgenti = ordinaPag(pagamenti.filter((x) => !x.pagato && x.scadenza && giorniA(x.scadenza) <= 7));
   const carte = ordinaCarte(carteTutte);
   const compOggi = comp.filter((x) => infoComp(x).g <= 1);
   const ora = new Date().getHours(), oggi = new Date();
@@ -596,6 +597,8 @@ async function vistaHome() {
         <div class="carte-mini" id="h-carte">${carte.slice(0, 10).map((c) => `<button type="button" class="carta-btn" data-carta="${esc(c.id)}">${htmlCarta(c, "mini")}</button>`).join("")}
           <button type="button" class="carta-btn" id="h-nuova-carta" aria-label="Aggiungi una carta"><span class="carta mini nuova"><span class="piu">＋</span>${carte.length ? "" : "<small>Aggiungi le tue carte fedeltà</small>"}</span></button></div>
         <a class="palestra-card" href="#/palestra"><span class="pc-ico">🏋️</span><div style="flex:1;min-width:0"><b>Palestra</b><div class="small muted">${palestraSub}</div></div><span class="dx">›</span></a>
+        ${urgenti.length && radicePagamenti() ? `<a class="avviso pag-avviso" href="#/c/${radicePagamenti().id}"><div class="av-ico">💶</div><div style="flex:1"><b>${urgenti.length} pagament${urgenti.length === 1 ? "o" : "i"} da fare · ${euro(urgenti.reduce((t, x) => t + (x.importo || 0), 0))}</b>
+          <div class="small muted">${esc(urgenti[0].titolo)}: ${statoPag(urgenti[0])[1].toLowerCase()}</div></div><span class="dx">›</span></a>` : ""}
         ${S.daSmistare ? `<a class="avviso" href="#/da-smistare"><div class="av-ico">📥</div><div style="flex:1"><b>${S.daSmistare} document${S.daSmistare === 1 ? "o" : "i"} da sistemare</b><div class="small muted">Tocca per metterl${S.daSmistare === 1 ? "o" : "i"} nella cartella giusta</div></div><span class="dx">›</span></a>` : ""}
         ${backupVecchio ? `<a class="avviso" href="#/altro"><div class="av-ico">💾</div><div style="flex:1"><b>Fai un backup</b><div class="small muted">${info.ultimo_backup ? "L'ultimo è del " + dataIt(info.ultimo_backup.slice(0, 10)) : "Non hai ancora salvato una copia"} — serve 1 minuto</div></div><span class="dx">›</span></a>` : ""}
       </div>
@@ -742,6 +745,7 @@ async function vistaCartelle() {
       <a class="rapida" href="#/io"><span class="ri">${foto ? `<img src="${urlMini(foto)}" alt="">` : "👤"}</span><b>I miei dati</b><small>CV e fototessera</small></a>
       <a class="rapida" href="#/scadenze"><span class="ri">⏰</span><b>Scadenze</b><small>Bolli e assicurazioni</small></a>
       <a class="rapida" href="#/password"><span class="ri">🔑</span><b>Password</b><small>Cifrate</small></a>
+      ${radicePagamenti() ? `<a class="rapida pag-rapida" href="#/c/${radicePagamenti().id}"><span class="ri">💶</span><b>Pagamenti</b><small>pagoPA, multe…</small></a>` : ""}
       ${S.daSmistare ? `<a class="rapida evid" href="#/da-smistare"><span class="ri">📥</span><b>Da smistare</b><small>${S.daSmistare} document${S.daSmistare === 1 ? "o" : "i"}</small></a>` : ""}
     </div>
     <div class="sezione"><h2>Le tue cartelle</h2><a href="#" id="nuova-rad">＋ Nuova</a></div>${htmlCartelle(radici)}`;
@@ -958,6 +962,164 @@ function moduloCarta(c, dopo, nuova = false) {
     await salvaCarte((await caricaCarte()).filter((y) => y.id !== c.id)); v.chiudi(); toast("🗑️ Carta eliminata"); if (dopo) dopo();
   });
   aggiorna();
+}
+
+/* ================================================================== PAGAMENTI (pagoPA dell'università, multe, tasse, bollette…) */
+const COLORI_PAG = { "università": "#f59e0b", universita: "#f59e0b", multe: "#ef4444", "tasse e tributi": "#8b5cf6", bollette: "#eab308", "sanità e ticket": "#14b8a6", altro: "#64748b" };
+const colorePag = (cat) => (cat && COLORI_PAG[cat.nome.toLowerCase()]) || "#3b82f6";
+const caricaPagamenti = async () => (await api("/api/pagamenti")) || [];
+const salvaPagamenti = (l) => api("/api/pagamenti", { method: "PUT", json: l });
+const radicePagamenti = () => S.cartelle.find((c) => c.tipo === "pagamenti" && c.padre == null);
+const categoriePag = () => { const r = radicePagamenti(); return r ? (S.figli[r.id] || []) : []; };
+const codiceSpaziato = (s) => String(s || "").replace(/\s/g, "").replace(/(.{4})(?=.)/g, "$1 ");
+function statoPag(x) {
+  if (x.pagato) return ["pagato", "✓ Pagato"];
+  if (!x.scadenza) return ["", "Da pagare"];
+  const g = giorniA(x.scadenza);
+  return g < 0 ? ["scaduto", `Scaduto da ${-g} giorn${g === -1 ? "o" : "i"}`] : g === 0 ? ["oggi", "Scade oggi"] : g <= 7 ? ["vicino", `Tra ${g} giorn${g === 1 ? "o" : "i"}`] : ["", `Scade il ${dataIt(x.scadenza).replace(/ \d{4}$/, "")}`];
+}
+const ordinaPag = (l) => l.slice().sort((a, b) => (a.pagato - b.pagato) || (a.pagato ? (b.data_pagamento || "").localeCompare(a.data_pagamento || "") : (a.scadenza || "9999").localeCompare(b.scadenza || "9999")));
+function htmlPagamento(x) {
+  const cat = S.byId[x.cartella], [cls, testo] = statoPag(x);
+  return `<button type="button" class="pag ${cls}" data-pag="${esc(x.id)}" style="--c:${colorePag(cat)}"><span class="pag-ico">${esc(cat?.icona || "💶")}</span>
+    <span class="pag-corpo"><b>${esc(x.titolo)}</b><span>${esc(cat?.nome || "Pagamenti")}${x.codice ? " · pagoPA" : ""}${x.doc ? " · 📎" : ""}</span></span>
+    <span class="pag-dx"><b>${euro(x.importo)}</b><i>${testo}</i></span></button>`;
+}
+function riepilogoPag(l) {
+  const da = l.filter((x) => !x.pagato), anno = oggiIso().slice(0, 4);
+  const somma = (v) => v.reduce((t, x) => t + (x.importo || 0), 0);
+  const scaduti = da.filter((x) => x.scadenza && giorniA(x.scadenza) < 0), presto = da.filter((x) => x.scadenza && giorniA(x.scadenza) >= 0 && giorniA(x.scadenza) <= 30);
+  const pagatiAnno = l.filter((x) => x.pagato && (x.data_pagamento || x.scadenza || "").startsWith(anno));
+  return `<div class="bilancio pag-bil"><div class="bil-top"><div><div class="bil-et">Da pagare</div><div class="bil-num">${euro(somma(da))}</div>
+      <div class="bil-sub">${da.length ? `${da.length} pagament${da.length === 1 ? "o" : "i"} in sospeso` : "Sei in pari, niente da pagare 🎉"}</div></div><div class="bil-ico">💶</div></div>
+    <div class="bil-griglia">
+      <div><div class="bil-et">Scaduti</div><div class="bil-n ${scaduti.length ? "giu" : ""}">${scaduti.length ? euro(somma(scaduti)) : "—"}</div><div class="bil-sub">${scaduti.length} da sistemare</div></div>
+      <div><div class="bil-et">Entro 30 giorni</div><div class="bil-n">${presto.length ? euro(somma(presto)) : "—"}</div><div class="bil-sub">${presto.length} in arrivo</div></div>
+      <div><div class="bil-et">Pagati nel ${anno}</div><div class="bil-n su">${euro(somma(pagatiAnno))}</div><div class="bil-sub">${pagatiAnno.length} pagament${pagatiAnno.length === 1 ? "o" : "i"}</div></div>
+    </div></div>`;
+}
+const htmlListePag = (l) => {
+  const da = ordinaPag(l.filter((x) => !x.pagato)), fatti = ordinaPag(l.filter((x) => x.pagato));
+  return `${da.length ? `<div class="sezione"><h2>Da pagare</h2><span class="muted small">${da.length}</span></div><div class="pag-lista">${da.map(htmlPagamento).join("")}</div>` : ""}
+    ${fatti.length ? `<details class="pag-fatti" ${da.length ? "" : "open"}><summary><span>✓ Pagati</span><span class="muted small">${fatti.length}</span></summary><div class="pag-lista">${fatti.map(htmlPagamento).join("")}</div></details>` : ""}
+    ${!l.length ? `<button class="vuoto-cta" id="pag-primo"><span class="big">💶</span><b>Aggiungi il primo pagamento</b><span class="muted small">Un avviso pagoPA, una multa, una rata…</span></button>` : ""}`;
+};
+
+/* pagina principale: riepilogo, categorie e tutti i pagamenti */
+async function vistaPagamenti(c) {
+  const [pag, docs] = await Promise.all([caricaPagamenti(), api(`/api/documenti?cartella=${c.id}`)]);
+  const cats = categoriePag();
+  app.innerHTML = `<div class="top"><a class="iconbtn" href="#/cartelle" aria-label="Indietro">‹</a><h1 style="font-size:28px"><span class="icona-titolo">${esc(c.icona)}</span> ${esc(c.nome)}<small>pagoPA, multe, tasse, bollette</small></h1></div>
+    ${riepilogoPag(pag)}
+    <div class="sezione"><h2>Categorie</h2><a href="#" id="pag-cat-nuova">＋ Nuova</a></div>
+    <div class="pag-cat">${cats.map((k) => { const l = pag.filter((x) => x.cartella === k.id), da = l.filter((x) => !x.pagato);
+      return `<a class="pag-cat-t" href="#/c/${k.id}" style="--c:${colorePag(k)}"><span class="pag-cat-ico">${esc(k.icona)}</span><b>${esc(k.nome)}</b>
+        <small>${da.length ? `${da.length} da pagare · ${euro(da.reduce((t, x) => t + (x.importo || 0), 0))}` : l.length ? "tutto pagato ✓" : "vuota"}</small></a>`; }).join("")}</div>
+    <button class="btn block" id="pag-nuovo" style="margin-top:14px">＋ Nuovo pagamento</button>
+    <div id="pag-liste">${htmlListePag(pag)}</div>
+    ${docs.length ? `<div class="sezione"><h2>Documenti</h2><span class="muted small">${docs.length}</span></div><div id="docs">${htmlDocs(docs)}</div>` : ""}`;
+  const ric = () => vistaPagamenti(S.byId[c.id] || c);
+  if (docs.length) collegaDocs($("#docs"), docs, ric);
+  collegaPagamenti(app, pag, ric, null);
+  $("#pag-cat-nuova").onclick = async (e) => {
+    e.preventDefault();
+    const nome = await chiedi("Nuova categoria di pagamenti", "", { placeholder: "Es. Abbonamenti, Condominio, Assicurazioni…" }); if (!nome || !nome.trim()) return;
+    await api("/api/cartelle", { method: "POST", json: { nome: nome.trim(), padre: c.id } }); await caricaCartelle(); ric();
+  };
+}
+/* dentro una categoria (es. Università): i suoi pagamenti sopra, i documenti sotto */
+async function htmlPagamentiCategoria(cat) {
+  const l = (await caricaPagamenti()).filter((x) => x.cartella === cat.id);
+  return { l, html: `${riepilogoPag(l)}<button class="btn block" id="pag-nuovo" style="margin:4px 0 6px">＋ Nuovo pagamento in ${esc(cat.nome)}</button><div id="pag-liste">${htmlListePag(l)}</div>` };
+}
+function collegaPagamenti(el, lista, ric, catPre) {
+  $("#pag-nuovo", el) && ($("#pag-nuovo", el).onclick = () => schedaPagamento({ cartella: catPre ?? categoriePag()[0]?.id ?? null }, ric));
+  $("#pag-primo", el) && ($("#pag-primo", el).onclick = () => schedaPagamento({ cartella: catPre ?? categoriePag()[0]?.id ?? null }, ric));
+  $("#pag-liste", el) && ($("#pag-liste", el).onclick = (e) => { const b = e.target.closest("[data-pag]"); if (b) schedaPagamento(lista.find((x) => x.id === b.dataset.pag), ric); });
+}
+
+/* carico un file nella cartella giusta e ne restituisco l'identificativo */
+async function caricaUnFile(file, cartella) {
+  svuotaMemoria();
+  if (LOC) return (await window.LOCALE.carica([file], { cartella })).ids[0];
+  const fd = new FormData(); fd.append("file", file, file.name); if (cartella != null) fd.append("cartella", cartella);
+  const r = await fetch("/api/documenti", { method: "POST", body: fd, credentials: "same-origin" });
+  if (!r.ok) throw new Error("Caricamento non riuscito");
+  svuotaMemoria(); return (await r.json()).ids[0];
+}
+
+/* scheda di un pagamento: nuovo o da modificare */
+async function schedaPagamento(x, dopo) {
+  const nuovo = !x.id, cats = categoriePag();
+  let cat = x.cartella ?? cats[0]?.id ?? null, pagato = !!x.pagato, doc = x.doc || null;
+  const v = foglio(`<h3>💶 ${nuovo ? "Nuovo pagamento" : "Pagamento"} ${xBtn}</h3>
+    ${nuovo ? "" : `<div class="pag-testa" id="pg-testa"></div>`}
+    <input type="text" id="pg-tit" class="ap-titolo" value="${esc(x.titolo || "")}" placeholder="Cosa devi pagare? (es. 2ª rata tasse universitarie)" autocomplete="off">
+    <div class="ap-et">Categoria</div>
+    <div class="pag-scelta" id="pg-cat">${cats.map((k) => `<button type="button" data-k="${k.id}" class="${k.id === cat ? "on" : ""}" style="--c:${colorePag(k)}"><span>${esc(k.icona)}</span>${esc(k.nome)}</button>`).join("")}</div>
+    <div class="riga" style="margin-top:12px"><label class="campo"><span>Importo (€)</span><input type="text" id="pg-imp" inputmode="decimal" value="${x.importo != null ? String(x.importo).replace(".", ",") : ""}" placeholder="0,00"></label>
+      <label class="campo"><span>Scadenza</span><input type="date" id="pg-scad" value="${esc(x.scadenza || "")}"></label></div>
+    <label class="campo"><span>Codice avviso pagoPA <i class="muted">(18 cifre, facoltativo)</i></span><input type="text" id="pg-cod" inputmode="numeric" autocomplete="off" value="${esc(codiceSpaziato(x.codice))}" placeholder="3020 0000 0000 0000 00"></label>
+    <label class="campo"><span>Ente <i class="muted">(facoltativo)</i></span><input type="text" id="pg-ente" value="${esc(x.ente || "")}" placeholder="Es. Università di Camerino, Comune di Ancona"></label>
+    <div class="pag-pagato"><button type="button" class="chip ${pagato ? "on" : ""}" id="pg-pagato">${pagato ? "✓ Pagato" : "Segna come pagato"}</button>
+      <label class="campo" id="pg-quando" ${pagato ? "" : "hidden"}><span>Pagato il</span><input type="date" id="pg-data" value="${esc(x.data_pagamento || oggiIso())}"></label></div>
+    <div class="campo"><span>Avviso o ricevuta <i class="muted">(PDF o foto)</i></span><div class="pag-doc" id="pg-doc"></div></div>
+    <label class="campo"><span>Note <i class="muted">(facoltativo)</i></span><input type="text" id="pg-note" value="${esc(x.note || "")}" placeholder="Es. pagato con la carta, IUV…"></label>
+    <button class="btn block" id="pg-salva">Salva</button>
+    ${nuovo ? "" : `<button type="button" class="btn danger block" id="pg-del" style="margin-top:8px">🗑️ Elimina pagamento</button>`}`);
+  const q = (s) => $(s, v);
+  const importo = () => { const t = q("#pg-imp").value.trim().replace(/\s|€/g, ""); if (!t) return null; const n = +(/,/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t); return isFinite(n) ? Math.round(n * 100) / 100 : NaN; };
+  const codice = () => q("#pg-cod").value.replace(/\D/g, "");
+  const testa = () => {
+    if (!q("#pg-testa")) return;
+    const y = { ...x, pagato, scadenza: q("#pg-scad").value || null }, [cls, t] = statoPag(y), k = S.byId[cat];
+    q("#pg-testa").innerHTML = `<div class="pag-grande ${cls}" style="--c:${colorePag(k)}"><span class="pag-ico">${esc(k?.icona || "💶")}</span><div><b>${euro(importo() || 0)}</b><span>${t}</span></div></div>
+      ${codice() ? `<div class="pag-cod"><span>Codice avviso</span><b>${esc(codiceSpaziato(codice()))}</b><div class="riga"><button type="button" class="btn sec small" id="pg-copia">📋 Copia codice</button>
+        <a class="btn sec small" href="https://checkout.pagopa.it/" target="_blank" rel="noopener">Paga su pagoPA ↗</a></div></div>` : ""}`;
+    q("#pg-copia") && (q("#pg-copia").onclick = () => copia(codice(), "Codice avviso copiato"));
+  };
+  const disegnaDoc = async () => {
+    const box = q("#pg-doc");
+    if (doc) {
+      const d = (await api(`/api/documenti?cartella=${cat}`)).find((y) => y.id === doc) || (await api("/api/documenti")).find((y) => y.id === doc);
+      if (d) { box.innerHTML = `<button type="button" class="btn sec" id="pg-apri">📎 ${esc(d.nome)}</button><button type="button" class="btn sec small" id="pg-stacca">Scollega</button>`;
+        q("#pg-apri").onclick = () => apriDoc(d, () => {}); q("#pg-stacca").onclick = () => { doc = null; disegnaDoc(); }; return; }
+      doc = null;
+    }
+    box.innerHTML = `<button type="button" class="btn sec" id="pg-allega">📎 Allega un file</button>`;
+    q("#pg-allega").onclick = () => {
+      const inp = document.createElement("input"); inp.type = "file"; inp.accept = "application/pdf,image/*";
+      inp.onchange = async () => {
+        const f = inp.files[0]; if (!f) return;
+        try { doc = await caricaUnFile(f, cat); toast("📎 File salvato nella cartella " + (S.byId[cat]?.nome || "")); await caricaCartelle(); disegnaDoc(); }
+        catch (err) { toast("⚠️ " + err.message); }
+      };
+      inp.click();
+    };
+  };
+  q("#pg-cat").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; cat = +b.dataset.k; $$("#pg-cat button", v).forEach((y) => y.classList.toggle("on", y === b)); testa(); };
+  q("#pg-pagato").onclick = () => { pagato = !pagato; q("#pg-pagato").classList.toggle("on", pagato); q("#pg-pagato").textContent = pagato ? "✓ Pagato" : "Segna come pagato"; q("#pg-quando").hidden = !pagato; testa(); };
+  q("#pg-cod").oninput = () => { const c = codice().slice(0, 18); const pos = q("#pg-cod").selectionStart === q("#pg-cod").value.length; q("#pg-cod").value = codiceSpaziato(c); if (pos) q("#pg-cod").setSelectionRange(999, 999); testa(); };
+  ["#pg-imp", "#pg-scad"].forEach((s) => q(s).addEventListener("input", testa));
+  q("#pg-salva").onclick = async () => {
+    const titolo = q("#pg-tit").value.trim(), imp = importo();
+    if (!titolo) { toast("Scrivi cosa devi pagare"); q("#pg-tit").focus(); return; }
+    if (Number.isNaN(imp) || imp < 0) { toast("L'importo non è valido"); q("#pg-imp").focus(); return; }
+    if (codice() && codice().length !== 18) { toast("Il codice avviso pagoPA ha 18 cifre"); q("#pg-cod").focus(); return; }
+    const dati = { ...x, titolo, cartella: cat, importo: imp, scadenza: q("#pg-scad").value || null, codice: codice() || null, ente: q("#pg-ente").value.trim(),
+      pagato, data_pagamento: pagato ? q("#pg-data").value || oggiIso() : null, doc, note: q("#pg-note").value.trim() };
+    const l = await caricaPagamenti();
+    if (nuovo) l.push({ ...dati, id: crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2), creato: new Date().toISOString() });
+    else { const i = l.findIndex((y) => y.id === x.id); if (i >= 0) l[i] = dati; }
+    try { await salvaPagamenti(l); v.chiudi(); toast(nuovo ? "💶 Pagamento aggiunto" : pagato && !x.pagato ? "✅ Segnato come pagato" : "✅ Salvato"); if (dopo) dopo(); }
+    catch (err) { toast("⚠️ " + err.message); }
+  };
+  q("#pg-del") && (q("#pg-del").onclick = async () => {
+    if (!(await conferma(`Eliminare “${x.titolo}”?`, "Elimina", "L'eventuale file allegato resta nella cartella."))) return;
+    await salvaPagamenti((await caricaPagamenti()).filter((y) => y.id !== x.id)); v.chiudi(); toast("🗑️ Eliminato"); if (dopo) dopo();
+  });
+  testa(); disegnaDoc();
+  if (nuovo && matchMedia("(pointer:fine)").matches) setTimeout(() => q("#pg-tit").focus(), 80);
 }
 
 /* ================================================================== CALENDARIO */
@@ -1305,6 +1467,8 @@ function modificaNota(c, n, dopo) { return aggiungiRiquadro(c, dopo); }
 async function vistaCartella(id) {
   const c = S.byId[id];
   if (!c) { location.hash = "#/"; return; }
+  if (c.tipo === "pagamenti") return vistaPagamenti(c);
+  const catPag = S.byId[c.padre]?.tipo === "pagamenti" ? await htmlPagamentiCategoria(c) : null;
   const docs = await api(`/api/documenti?cartella=${id}`);
   const figli = S.figli[id] || [];
   const perc = percorso(id);
@@ -1316,6 +1480,7 @@ async function vistaCartella(id) {
     <div class="crumbs"><a href="#/cartelle">📁 Cartelle</a>${perc.map((p) => ` › <a href="#/c/${p.id}">${esc(p.nome)}</a>`).join("")}</div>
     ${TESTA_MODELLO[c.tipo] ? `<div class="lavoro-testa ${c.tipo}"><span>${TESTA_MODELLO[c.tipo][0]}</span><div style="flex:1"><b>${TESTA_MODELLO[c.tipo][1]}</b><div class="small muted">${TESTA_MODELLO[c.tipo][2]}</div></div>
       ${c.tipo !== "lavoro" ? `<button class="btn sec small" id="cambia-tipo">${c.tipo === "affitto" ? "🏡 È mia" : "🔑 In affitto"}</button>` : ""}</div>` : ""}
+    ${catPag ? `<div id="pag-box">${catPag.html}</div>` : ""}
     ${eCartellaLavori(c) ? `<button class="btn block" id="nuovo-lavoro" style="margin-bottom:14px">💼 Aggiungi un lavoro</button>` : ""}
     ${eCartellaCase(c) ? `<button class="btn block" id="nuova-casa" style="margin-bottom:14px">🏠 Aggiungi una casa</button>` : ""}
     ${eCartellaLavori(c) && figli.some((f) => f.tipo === "lavoro")
@@ -1329,9 +1494,10 @@ async function vistaCartella(id) {
     ${htmlNote(c)}
     ${c.tipo === "lavoro" ? `<button class="btn sec block" id="nuovo-incarico" style="margin-top:16px">➕ Aggiungi un incarico o una sede</button>` : ""}
     ${docs.length ? `<div class="sezione"><h2>Documenti</h2><span class="muted small">${docs.length}</span></div><div id="docs">${htmlDocs(docs)}</div>` : ""}
-    ${!docs.length && !CON_MODELLO.includes(c.tipo) && !eCartellaLavori(c) && !eCartellaCase(c) ? `<button class="vuoto-cta" id="agg"><span class="big">${figli.length ? "📄" : esc(c.icona)}</span><b>${figli.length ? "Aggiungi un documento qui" : "Questa cartella è vuota"}</b><span class="muted small">Tocca per fotografare o scegliere un file</span></button>` : ""}`;
+    ${!docs.length && !catPag && !CON_MODELLO.includes(c.tipo) && !eCartellaLavori(c) && !eCartellaCase(c) ? `<button class="vuoto-cta" id="agg"><span class="big">${figli.length ? "📄" : esc(c.icona)}</span><b>${figli.length ? "Aggiungi un documento qui" : "Questa cartella è vuota"}</b><span class="muted small">Tocca per fotografare o scegliere un file</span></button>` : ""}`;
   const ric = () => vistaCartella(id);
   if (docs.length) collegaDocs($("#docs"), docs, ric);
+  if (catPag) collegaPagamenti($("#pag-box"), catPag.l, ric, c.id);
   collegaNote(c, ric);
   $("#nuova-casa") && ($("#nuova-casa").onclick = () => nuovaCasa(id));
   $("#nuovo-incarico") && ($("#nuovo-incarico").onclick = async () => {
