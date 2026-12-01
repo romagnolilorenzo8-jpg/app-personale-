@@ -83,7 +83,9 @@ def test_flusso_completo():
     assert len(pg) == 2 and pg[0]["importo"] == 156.5 and pg[0]["codice"] == "302000000000000000" and pg[1]["codice"] is None and pg[1]["scadenza"] is None
     # corsa: il passo medio lo calcola il server
     x = c.post("/api/diario", json={"tipo": "corsa", "titolo": "Corsa", "extra": {"km": 5, "secondi": 1680}}).json()
-    assert x["extra"] == {"km": 5, "secondi": 1680, "passo": 336}
+    assert x["extra"] == {"km": 5, "secondi": 1680, "passo": 336, "luogo": None}
+    x = c.post("/api/diario", json={"tipo": "corsa", "titolo": "Corsa", "extra": {"km": 10, "secondi": 3480, "luogo": " Cus Camerino "}}).json()
+    assert x["extra"]["luogo"] == "Cus Camerino"
     assert c.post("/api/diario", json={"tipo": "corsa", "titolo": "Corsa", "extra": {"km": 5}}).status_code == 400
 
 
@@ -125,3 +127,18 @@ def test_import_backup_iphone():
     assert any(v["titolo"] == "Poste" for v in c.get("/api/cassaforte").json())
     bolli = c.get("/api/documenti?raccolta=bollo").json()
     assert bolli and bolli[0]["scadenza"] == "2026-12-10"
+
+
+def test_corse_note_diventano_luogo():
+    """Le vecchie corse avevano il luogo scritto nelle note: all'avvio passa nel campo Luogo e le note restano vuote."""
+    import app as A
+    c = TestClient(app)
+    assert c.post("/api/accedi", json={"password": "segreta2"}).status_code == 200
+    ids = [c.post("/api/diario", json={"tipo": "corsa", "titolo": "Corsa", "commento": nota, "extra": {"km": 5, "secondi": 1700}}).json()["id"]
+           for nota in ("Cus Camerino", "cus camerino", "")]
+    with A.db() as con:
+        con.execute("DELETE FROM impostazioni WHERE chiave='corse_luogo_v1'")
+    A.init_db()
+    corse = {x["id"]: x for x in c.get("/api/diario?tipo=corsa").json()}
+    assert [corse[i]["extra"].get("luogo") for i in ids] == ["Cus Camerino", "Cus Camerino", None]
+    assert all(corse[i]["commento"] == "" for i in ids)

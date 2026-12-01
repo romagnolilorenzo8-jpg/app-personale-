@@ -2238,12 +2238,25 @@ const kmT = (n) => (Math.round((n || 0) * 100) / 100).toLocaleString("it-IT", { 
 const tempoTesto = (s) => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}:${d2(m)}:${d2(x)}` : `${m}:${d2(x)}`; };
 const passoTesto = (s) => { if (!s) return "—"; s = Math.round(s); return `${Math.floor(s / 60)}:${d2(s % 60)}`; };
 const ordinaCorse = (l) => l.slice().sort((a, b) => (a.data || "").localeCompare(b.data || "") || a.id - b.id);
+/* Indice di forma (VDOT di Jack Daniels): stima la capacità aerobica dalla corsa, tenendo conto INSIEME di velocità e durata.
+   Così 10 km a 5:48 valgono più di 1 km a 5:48: tenere un ritmo più a lungo è più difficile. */
+function indiceForma(km, sec) {
+  if (!km || !sec) return null;
+  const t = sec / 60, v = (km * 1000) / t;
+  return (-4.6 + 0.182258 * v + 0.000104 * v * v) / (0.8 + 0.1894393 * Math.exp(-0.012778 * t) + 0.2989558 * Math.exp(-0.1932605 * t));
+}
+function tempoEquivalente(indice, km = 10) {   // il tempo che, a parità di forma, faresti su quella distanza
+  let lo = km * 100, hi = km * 1800;
+  for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (indiceForma(km, m) > indice) lo = m; else hi = m; }
+  return Math.round((lo + hi) / 2);
+}
+const formaDi = (x) => indiceForma(x.extra.km, x.extra.secondi);
+const formaTesto = (f) => (f == null ? "—" : f.toLocaleString("it-IT", { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
 function statCorse(corse) {
   const l = ordinaCorse(corse), mese = oggiIso().slice(0, 7);
   const km = l.reduce((t, x) => t + x.extra.km, 0), sec = l.reduce((t, x) => t + x.extra.secondi, 0);
-  const valide = l.filter((x) => x.extra.km >= 1);   // il record di passo conta da 1 km in su
   return { l, n: l.length, km, sec, passo: km ? sec / km : null,
-    migliore: (valide.length ? valide : l).reduce((a, x) => (x.extra.passo < a.extra.passo ? x : a), (valide.length ? valide : l)[0]),
+    migliore: l.reduce((a, x) => (formaDi(x) > formaDi(a) ? x : a), l[0]),
     lunga: l.reduce((a, x) => (x.extra.km > a.extra.km ? x : a), l[0]),
     mese: l.filter((x) => (x.data || "").startsWith(mese)).reduce((t, x) => t + x.extra.km, 0) };
 }
@@ -2256,58 +2269,106 @@ function ticksPasso(vals) {   // asse del passo con tacche "tonde" (es. 5:00 · 
 }
 const lunedi = (iso) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
 const piuGiorni = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+/* luoghi in cui ho corso, il più frequente per primo */
+function luoghiCorsa(corse) {
+  const m = new Map();
+  ordinaCorse(corse).forEach((x) => { const n = (x.extra.luogo || "").trim(); if (!n) return; const k = n.toLowerCase(); if (!m.has(k)) m.set(k, { nome: n, l: [] }); m.get(k).l.push(x); });
+  return [...m.values()].map((g) => ({ ...g, n: g.l.length, km: g.l.reduce((t, x) => t + x.extra.km, 0), ultima: g.l[g.l.length - 1] })).sort((a, b) => b.n - a.n || b.ultima.data.localeCompare(a.ultima.data));
+}
 
 function htmlCorsa(x, st) {
   const e = x.extra, d = new Date(x.data + "T00:00");
-  const rec = st && st.n > 1 && x.id === st.migliore.id ? " · 🏆 miglior passo" : st && st.n > 1 && x.id === st.lunga.id ? " · 🏅 la più lunga" : "";
+  const rec = st && st.n > 1 && x.id === st.migliore.id ? " · 🏆 miglior prestazione" : st && st.n > 1 && x.id === st.lunga.id ? " · 🏅 la più lunga" : "";
   return `<div class="voce" data-corsa="${x.id}"><div class="datebox" style="--c:var(--accent)"><div class="m">${MESI[d.getMonth()]}</div><div class="g">${d.getDate()}</div></div>
-    <div class="corpo"><div class="tit">${kmT(e.km)} km · ${tempoTesto(e.secondi)}</div><div class="sub">${passoTesto(e.passo)} /km${rec}${x.commento ? " · " + esc(x.commento) : ""}</div></div><div class="dx">›</div></div>`;
+    <div class="corpo"><div class="tit">${kmT(e.km)} km · ${tempoTesto(e.secondi)}</div><div class="sub">${passoTesto(e.passo)} /km${e.luogo ? ` · 📍 ${esc(e.luogo)}` : ""} · forma ${formaTesto(formaDi(x))}${rec}${x.commento ? " · " + esc(x.commento) : ""}</div></div>
+    <span class="forma-pill">${formaTesto(formaDi(x))}</span><div class="dx">›</div></div>`;
+}
+const htmlStatCorse = (st, titolo = "Km totali") => `<div class="bilancio"><div class="bil-top"><div><div class="bil-et">${titolo}</div><div class="bil-num">${kmT(st.km)} km</div>
+    <div class="bil-sub">${st.n} cors${st.n === 1 ? "a" : "e"} · ${tempoTesto(st.sec)} di corsa · passo medio ${passoTesto(st.passo)}/km</div></div><div class="bil-ico">🏃</div></div>
+  <div class="bil-griglia">
+    <div><div class="bil-et">Miglior prestazione</div><div class="bil-n">${formaTesto(formaDi(st.migliore))}</div><div class="bil-sub">${kmT(st.migliore.extra.km)} km a ${passoTesto(st.migliore.extra.passo)} · ${dataIt(st.migliore.data).replace(/ \d{4}$/, "")}</div></div>
+    <div><div class="bil-et">Vale come</div><div class="bil-n">${tempoTesto(tempoEquivalente(formaDi(st.migliore), 10))}</div><div class="bil-sub">sui 10 km</div></div>
+    <div><div class="bil-et">La più lunga</div><div class="bil-n">${kmT(st.lunga.extra.km)} km</div><div class="bil-sub">${dataIt(st.lunga.data).replace(/ \d{4}$/, "")}</div></div>
+    <div><div class="bil-et">Questo mese</div><div class="bil-n">${kmT(st.mese)} km</div></div>
+  </div></div>`;
+const SPIEGA_FORMA = `<details class="spiega-forma"><summary>Come si calcola l'indice di forma?</summary><p>Non conta solo il passo: conta anche <b>quanto a lungo</b> lo tieni. Uso la formula di Jack Daniels (VDOT), la stessa usata dagli allenatori:
+  <b>1 km a 5:48</b> vale 27,9 · <b>5 km a 5:48</b> vale 32,1 · <b>10 km a 5:48</b> vale 33,6. Più alto = più in forma. Accanto vedi a quanto equivale sui 10 km.</p></details>`;
+function graficiCorse(st, prefisso = "") {
+  const corto = (iso) => dataIt(iso).replace(/ \d{4}$/, "");
+  const gf = $(`#${prefisso}g-forma`);
+  if (gf) {
+    const vals = st.l.map((x) => Math.round(formaDi(x) * 10) / 10);
+    window.Grafici.linea(gf, { categorie: st.l.map((x) => corto(x.data)),
+      etichette: st.l.map((x) => `${corto(x.data)} · ${kmT(x.extra.km)} km in ${tempoTesto(x.extra.secondi)}${x.extra.luogo ? " · " + x.extra.luogo : ""} · ≈ 10 km in ${tempoTesto(tempoEquivalente(formaDi(x)))}`),
+      serie: [{ nome: "Indice di forma", slot: 1, tipo: "linea", punti: true, valori: vals }], ...intervalloY(vals), formato: (v) => formaTesto(v), titoloTabella: "Vedi i numeri in tabella" });
+  }
+  const gd = $(`#${prefisso}g-dist`);
+  if (gd) {
+    const ult = st.l.slice(-20);
+    window.Grafici.colonne(gd, { categorie: ult.map((x) => corto(x.data)), serie: [{ nome: "Km", slot: 3, valori: ult.map((x) => x.extra.km) }], formato: (v) => kmT(v), titoloTabella: "Vedi le corse in tabella" });
+  }
 }
 
-async function vistaCorsa() {
+async function vistaCorsa(luogo) {
+  if (luogo) return vistaLuogoCorsa(luogo);
   const corse = await api("/api/diario?tipo=corsa");
-  const st = corse.length ? statCorse(corse) : null;
-  app.innerHTML = htmlTestaPalestra("corsa", "Km, tempo e passo medio") + `
-    ${st ? `<div class="bilancio"><div class="bil-top"><div><div class="bil-et">Km totali</div><div class="bil-num">${kmT(st.km)} km</div>
-        <div class="bil-sub">${st.n} cors${st.n === 1 ? "a" : "e"} · ${tempoTesto(st.sec)} di corsa</div></div><div class="bil-ico">🏃</div></div>
-      <div class="bil-griglia">
-        <div><div class="bil-et">Passo medio</div><div class="bil-n">${passoTesto(st.passo)}</div><div class="bil-sub">min/km</div></div>
-        <div><div class="bil-et">Miglior passo</div><div class="bil-n">${passoTesto(st.migliore.extra.passo)}</div><div class="bil-sub">${dataIt(st.migliore.data).replace(/ \d{4}$/, "")}</div></div>
-        <div><div class="bil-et">La più lunga</div><div class="bil-n">${kmT(st.lunga.extra.km)} km</div><div class="bil-sub">${dataIt(st.lunga.data).replace(/ \d{4}$/, "")}</div></div>
-        <div><div class="bil-et">Questo mese</div><div class="bil-n">${kmT(st.mese)} km</div></div>
-      </div></div>` : ""}
+  const st = corse.length ? statCorse(corse) : null, luoghi = luoghiCorsa(corse);
+  app.innerHTML = htmlTestaPalestra("corsa", "Km, tempo, passo e luoghi") + `
+    ${st ? htmlStatCorse(st) : ""}
     <button class="btn block" id="nuova-corsa" style="margin:4px 0 6px">➕ Registra una corsa</button>
-    ${st && st.n >= 2 ? `<div class="grafico-card"><div class="g-tit">Passo medio</div><div id="g-passo"></div><p class="small muted" style="margin:6px 4px 2px">Minuti al km: più in alto = più veloce.</p></div>` : ""}
-    ${st ? `<div class="grafico-card"><div class="g-tit">Km a settimana</div><div id="g-km"></div></div>` : ""}
+    ${st && st.n >= 2 ? `<div class="grafico-card"><div class="g-tit">Andamento: indice di forma</div><div id="g-forma"></div>${SPIEGA_FORMA}</div>` : ""}
+    ${st ? `<div class="grafico-card"><div class="g-tit">Resistenza: km a settimana</div><div id="g-km"></div></div>` : ""}
     ${st && st.n >= 2 ? `<div class="grafico-card"><div class="g-tit">Km per corsa</div><div id="g-dist"></div></div>` : ""}
     ${st ? `<div class="sezione"><h2>Le mie corse</h2><span class="muted small">${st.n}</span></div>
       <div class="lista" id="corse">${st.l.slice().reverse().map((x) => htmlCorsa(x, st)).join("")}</div>`
-      : `<div class="vuoto"><span class="big">🏃</span>Nessuna corsa ancora.<br>Tocca <b>Registra una corsa</b>: scrivi km e tempo, il passo lo calcolo io.</div>`}`;
+      : `<div class="vuoto"><span class="big">🏃</span>Nessuna corsa ancora.<br>Tocca <b>Registra una corsa</b>: scrivi km e tempo, il passo lo calcolo io.</div>`}
+    ${luoghi.length ? `<div class="sezione"><h2>📍 I miei luoghi</h2><span class="muted small">${luoghi.length}</span></div>
+      <div class="luoghi">${luoghi.map((g) => `<a class="luogo-t" href="#/corsa/${encodeURIComponent(g.nome)}"><span class="lt-ico">📍</span><span class="lt-testo"><b>${esc(g.nome)}</b>
+        <small>${g.n} cors${g.n === 1 ? "a" : "e"} · ${kmT(g.km)} km · ultima ${dataIt(g.ultima.data).replace(/ \d{4}$/, "")}</small></span>${g.n > 1 ? scintilla(g.l.map(formaDi)) : ""}<span class="dx">›</span></a>`).join("")}</div>` : ""}`;
   const ric = () => vistaCorsa();
   $("#nuova-corsa").onclick = () => registraCorsa(null, ric);
   $("#corse") && ($("#corse").onclick = (e) => { const v = e.target.closest("[data-corsa]"); if (v) registraCorsa(corse.find((x) => x.id === +v.dataset.corsa), ric); });
-  const corto = (iso) => dataIt(iso).replace(/ \d{4}$/, "");
-  if ($("#g-passo")) {
-    const vals = st.l.map((x) => -Math.round(x.extra.passo));
-    window.Grafici.linea($("#g-passo"), { categorie: st.l.map((x) => corto(x.data)), etichette: st.l.map((x) => `${corto(x.data)} · ${kmT(x.extra.km)} km in ${tempoTesto(x.extra.secondi)}`),
-      serie: [{ nome: "Passo medio", slot: 1, tipo: "linea", punti: true, valori: vals }], ...ticksPasso(vals), formato: (v) => passoTesto(-v), titoloTabella: "Vedi i numeri in tabella" });
-  }
+  if (st) graficiCorse(st);
   if ($("#g-km")) {
+    const corto = (iso) => dataIt(iso).replace(/ \d{4}$/, "");
     const fine = lunedi(oggiIso()), sett = Array.from({ length: 12 }, (_, i) => piuGiorni(fine, (i - 11) * 7));
     const km = sett.map((w) => Math.round(st.l.filter((x) => lunedi(x.data) === w).reduce((t, x) => t + x.extra.km, 0) * 10) / 10);
-    window.Grafici.colonne($("#g-km"), { categorie: sett.map(corto), serie: [{ nome: "Km", slot: 1, valori: km }], formato: (v) => kmT(v), titoloTabella: "Vedi i km in tabella",
-      etichettaCategoria: (c) => c });
-  }
-  if ($("#g-dist")) {
-    const ult = st.l.slice(-20);
-    window.Grafici.colonne($("#g-dist"), { categorie: ult.map((x) => corto(x.data)), serie: [{ nome: "Km", slot: 3, valori: ult.map((x) => x.extra.km) }], formato: (v) => kmT(v), titoloTabella: "Vedi le corse in tabella" });
+    window.Grafici.colonne($("#g-km"), { categorie: sett.map(corto), serie: [{ nome: "Km", slot: 1, valori: km }], formato: (v) => kmT(v), titoloTabella: "Vedi i km in tabella" });
   }
 }
 
-/* Modulo: si scrivono due valori tra km, tempo e passo; il terzo lo calcolo io */
-function registraCorsa(voce, dopo) {
+/* un luogo: le corse fatte lì e il loro andamento */
+async function vistaLuogoCorsa(nome) {
+  const corse = await api("/api/diario?tipo=corsa");
+  const qui = corse.filter((x) => (x.extra.luogo || "").trim().toLowerCase() === nome.trim().toLowerCase());
+  if (!qui.length) { location.hash = "#/corsa"; return; }
+  const st = statCorse(qui), vero = st.l[st.l.length - 1].extra.luogo;
+  app.innerHTML = `<div class="top"><a class="iconbtn" href="#/corsa" aria-label="Indietro">‹</a><h1 style="font-size:26px">📍 ${esc(vero)}<small>${st.n} cors${st.n === 1 ? "a" : "e"} qui</small></h1>
+      <button class="iconbtn" id="rinomina-luogo" aria-label="Rinomina il luogo">✏️</button></div>
+    ${htmlStatCorse(st, "Km corsi qui")}
+    <button class="btn block" id="corsa-qui" style="margin:4px 0 6px">➕ Registra una corsa qui</button>
+    ${st.n >= 2 ? `<div class="grafico-card"><div class="g-tit">Andamento a ${esc(vero)}: indice di forma</div><div id="l-g-forma"></div>${SPIEGA_FORMA}</div>
+      <div class="grafico-card"><div class="g-tit">Km per corsa</div><div id="l-g-dist"></div></div>` : `<p class="small muted" style="margin:8px 4px">Dalla prossima corsa qui vedrai il tuo andamento in questo luogo.</p>`}
+    <div class="sezione"><h2>Corse a ${esc(vero)}</h2><span class="muted small">${st.n}</span></div>
+    <div class="lista" id="corse">${st.l.slice().reverse().map((x) => htmlCorsa(x, st)).join("")}</div>`;
+  const ric = () => vistaLuogoCorsa(vero);
+  $("#corsa-qui").onclick = () => registraCorsa(null, ric, vero);
+  $("#corse").onclick = (e) => { const v = e.target.closest("[data-corsa]"); if (v) registraCorsa(qui.find((x) => x.id === +v.dataset.corsa), ric); };
+  $("#rinomina-luogo").onclick = async () => {
+    const nuovo = await chiedi("Nuovo nome del luogo", vero, { aiuto: `Cambia il nome in tutte le ${st.n} corse fatte qui.` });
+    if (!nuovo || !nuovo.trim() || nuovo.trim() === vero) return;
+    for (const x of qui) await api(`/api/diario/${x.id}`, { method: "PUT", json: { ...x, extra: { ...x.extra, luogo: nuovo.trim() } } });
+    toast("✅ Luogo rinominato"); location.hash = "#/corsa/" + encodeURIComponent(nuovo.trim());
+  };
+  graficiCorse(st, "l-");
+}
+
+/* Modulo: si scrivono due valori tra km, tempo e passo; il terzo lo calcolo io. Il luogo si sceglie tra quelli già usati. */
+async function registraCorsa(voce, dopo, luogoPre = "") {
   const e = voce?.extra || {}, t = Math.round(e.secondi || 0), pa = Math.round(e.passo || 0);
+  const luoghi = luoghiCorsa(await api("/api/diario?tipo=corsa")).map((g) => g.nome);
   const nm = (n, v, ph, extra = "") => `<input type="number" name="${n}" inputmode="numeric" min="0" ${extra} value="${v ?? ""}" placeholder="${ph}">`;
+  const luogo0 = e.luogo || luogoPre || "";
   const v = foglio(`<h3>🏃 ${voce ? "Modifica corsa" : "Registra una corsa"} ${xBtn}</h3>
     <p class="small muted" style="margin-top:-6px">Scrivi <b>due</b> di questi tre valori: il terzo lo calcolo io.</p>
     <form id="fco" novalidate>
@@ -2315,8 +2376,11 @@ function registraCorsa(voce, dopo) {
       <div class="campo" data-g="tempo"><span>Tempo</span><div class="tempo-riga">${nm("th", t >= 3600 ? Math.floor(t / 3600) : "", "ore", 'max="48"')}<b>:</b>${nm("tm", t ? Math.floor((t % 3600) / 60) : "", "min", 'max="59"')}<b>:</b>${nm("ts", t ? t % 60 : "", "sec", 'max="59"')}</div></div>
       <div class="campo" data-g="passo"><span>Passo medio (min/km)</span><div class="tempo-riga passo">${nm("pm", pa ? Math.floor(pa / 60) : "", "min", 'max="30"')}<b>:</b>${nm("ps", pa ? pa % 60 : "", "sec", 'max="59"')}<span class="muted">/km</span></div></div>
       <div class="anteprima-forza" id="co-ant"></div>
+      <label class="campo"><span>📍 Luogo</span><input type="text" name="luogo" list="luoghi-corsa" value="${esc(luogo0)}" autocomplete="off" placeholder="Es. Cus Camerino, lungomare…"></label>
+      <datalist id="luoghi-corsa">${luoghi.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
+      ${luoghi.length ? `<div class="pronti" id="co-luoghi" style="margin:-4px 0 12px">${luoghi.slice(0, 8).map((n) => `<button type="button" class="chip ${n.toLowerCase() === luogo0.toLowerCase() ? "on" : ""}" data-l="${esc(n)}">📍 ${esc(n)}</button>`).join("")}</div>` : ""}
       <label class="campo"><span>Data</span><input type="date" name="data" value="${esc(voce?.data || oggiIso())}"></label>
-      <label class="campo"><span>Note <i class="muted">(facoltativo)</i></span><input type="text" name="commento" value="${esc(voce?.commento || "")}" placeholder="Es. lungomare, ripetute, gara…"></label>
+      <label class="campo"><span>Note <i class="muted">(facoltativo)</i></span><input type="text" name="commento" value="${esc(voce?.commento || "")}" placeholder="Es. ripetute, gara, con amici…"></label>
       <button class="btn block">Salva</button>
       ${voce ? `<button type="button" class="btn danger block" id="co-del" style="margin-top:8px">🗑️ Elimina</button>` : ""}</form>`);
   const f = $("#fco", v);
@@ -2338,21 +2402,25 @@ function registraCorsa(voce, dopo) {
       if (c === "passo") scrivi.passo(te / km); else if (c === "tempo") scrivi.tempo(km * pa); else scrivi.km(te / pa);
       $(`[data-g=${c}]`, v).classList.add("auto");
     }
-    const kmF = leggi.km(), teF = leggi.tempo();
-    $("#co-ant", v).innerHTML = kmF && teF ? `🏃 <b>${kmT(kmF)} km</b> in <b>${tempoTesto(teF)}</b> · passo <b>${passoTesto(teF / kmF)} /km</b> · ${(kmF / (teF / 3600)).toLocaleString("it-IT", { maximumFractionDigits: 1 })} km/h` : "";
+    const kmF = leggi.km(), teF = leggi.tempo(), fo = indiceForma(kmF, teF);
+    $("#co-ant", v).innerHTML = kmF && teF ? `🏃 <b>${kmT(kmF)} km</b> in <b>${tempoTesto(teF)}</b> · passo <b>${passoTesto(teF / kmF)} /km</b> · ${(kmF / (teF / 3600)).toLocaleString("it-IT", { maximumFractionDigits: 1 })} km/h
+      <br>💪 Indice di forma <b>${formaTesto(fo)}</b> <span class="muted">(≈ 10 km in ${tempoTesto(tempoEquivalente(fo))})</span>` : "";
   };
   $$("[data-g]", v).forEach((g) => g.addEventListener("input", () => { ordine = [g.dataset.g, ...ordine.filter((x) => x !== g.dataset.g)]; calcola(); }));
   calcola();
+  $("#co-luoghi", v) && ($("#co-luoghi", v).onclick = (ev) => { const b = ev.target.closest("[data-l]"); if (!b) return; f.luogo.value = b.dataset.l; $$("#co-luoghi .chip", v).forEach((x) => x.classList.toggle("on", x === b)); });
+  f.luogo.oninput = () => $$("#co-luoghi .chip", v).forEach((x) => x.classList.toggle("on", x.dataset.l.toLowerCase() === f.luogo.value.trim().toLowerCase()));
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     const km = leggi.km(), te = leggi.tempo();
     if (!km || !te) { toast("Scrivi due valori tra distanza, tempo e passo"); return; }
-    const dati = { tipo: "corsa", titolo: "Corsa", data: f.data.value || oggiIso(), commento: f.commento.value.trim(), extra: { km, secondi: te } };
+    const scritto = f.luogo.value.trim(), luogo = luoghi.find((x) => x.toLowerCase() === scritto.toLowerCase()) || scritto;   // stesso luogo, stessa scritta
+    const dati = { tipo: "corsa", titolo: "Corsa", data: f.data.value || oggiIso(), commento: f.commento.value.trim(), extra: { km, secondi: te, luogo } };
     try {
-      const prima = (await api("/api/diario?tipo=corsa")).filter((x) => x.id !== voce?.id && x.extra.km >= 1);
+      const prima = (await api("/api/diario?tipo=corsa")).filter((x) => x.id !== voce?.id);
       const x = await api(voce ? `/api/diario/${voce.id}` : "/api/diario", { method: voce ? "PUT" : "POST", json: voce ? { ...voce, ...dati } : dati });
-      const rec = prima.length && x.extra.km >= 1 && x.extra.passo < Math.min(...prima.map((y) => y.extra.passo));
-      v.chiudi(); toast(rec ? `🏆 Nuovo record di passo: ${passoTesto(x.extra.passo)} /km!` : `🏃 Salvata: ${kmT(x.extra.km)} km a ${passoTesto(x.extra.passo)} /km`, 3500); if (dopo) dopo();
+      const rec = prima.length && formaDi(x) > Math.max(...prima.map(formaDi));
+      v.chiudi(); toast(rec ? `🏆 Miglior prestazione di sempre: indice ${formaTesto(formaDi(x))}!` : `🏃 Salvata: ${kmT(x.extra.km)} km a ${passoTesto(x.extra.passo)} /km · forma ${formaTesto(formaDi(x))}`, 3500); if (dopo) dopo();
     } catch (err) { toast("⚠️ " + err.message); }
   };
   $("#co-del", v) && ($("#co-del", v).onclick = async () => {
@@ -3000,11 +3068,12 @@ async function rispondi(testo) {
   if (r.azione === "corsa") {
     if (!r.km || !r.secondi) return { da: "scrigno", html: `🏃 Mi serve anche ${!r.km ? "la distanza in km" : "il tempo o il passo medio"}. Scrivi ad esempio <i>ho corso 5 km in 28 minuti</i> oppure <i>corsa 8 km passo 5:30</i>.`,
       azioni: [{ t: "apri", hash: "#/corsa", etichetta: "🏃 Apri Corsa" }] };
-    const prima = (await api("/api/diario?tipo=corsa")).filter((x) => x.extra.km >= 1);
+    const prima = await api("/api/diario?tipo=corsa");
     const x = await api("/api/diario", { method: "POST", json: { tipo: "corsa", titolo: "Corsa", data: r.data, extra: { km: r.km, secondi: r.secondi } } });
-    const best = prima.length ? Math.min(...prima.map((y) => y.extra.passo)) : null, rec = best != null && x.extra.km >= 1 && x.extra.passo < best;
+    const best = prima.length ? Math.max(...prima.map(formaDi)) : null, rec = best != null && formaDi(x) > best;
     return { da: "scrigno", html: `🏃 Corsa segnata: <b>${kmT(x.extra.km)} km</b> in <b>${tempoTesto(x.extra.secondi)}</b>${r.data !== oggiIso() ? ` (${giorno(r.data)})` : ""}<br>Passo medio: <b>${passoTesto(x.extra.passo)} /km</b>`
-      + (rec ? `<br>🏆 <b>Nuovo record di passo!</b> Prima era ${passoTesto(best)} /km.` : best != null ? `<br><span class="muted">Il tuo miglior passo resta ${passoTesto(best)} /km.</span>` : ""),
+      + `<br>Indice di forma: <b>${formaTesto(formaDi(x))}</b> <span class="muted">(≈ 10 km in ${tempoTesto(tempoEquivalente(formaDi(x)))})</span>`
+      + (rec ? `<br>🏆 <b>Miglior prestazione di sempre!</b> Prima era ${formaTesto(best)}.` : best != null ? `<br><span class="muted">La tua miglior prestazione resta ${formaTesto(best)}.</span>` : ""),
       azioni: [{ t: "apri", hash: "#/corsa", etichetta: "📈 Vedi i grafici" }, { t: "annulla", url: `/api/diario/${x.id}`, etichetta: "↩️ Annulla" }] };
   }
   if (r.azione === "peso") {
@@ -3091,7 +3160,7 @@ async function rispondi(testo) {
       const l = await api("/api/diario?tipo=corsa");
       if (!l.length) return { da: "scrigno", html: "Non hai ancora segnato corse. Scrivimi ad esempio <i>ho corso 5 km in 28 minuti</i>." };
       const st = statCorse(l), u = st.l[st.n - 1];
-      return { da: "scrigno", html: `🏃 Hai corso <b>${kmT(st.km)} km</b> in ${st.n} cors${st.n === 1 ? "a" : "e"} (${kmT(st.mese)} km questo mese).<br>Passo medio: <b>${passoTesto(st.passo)} /km</b> · miglior passo: <b>${passoTesto(st.migliore.extra.passo)} /km</b><br>Ultima: ${kmT(u.extra.km)} km in ${tempoTesto(u.extra.secondi)} (${dataIt(u.data)})`,
+      return { da: "scrigno", html: `🏃 Hai corso <b>${kmT(st.km)} km</b> in ${st.n} cors${st.n === 1 ? "a" : "e"} (${kmT(st.mese)} km questo mese).<br>Passo medio: <b>${passoTesto(st.passo)} /km</b> · miglior prestazione: <b>${formaTesto(formaDi(st.migliore))}</b> (${kmT(st.migliore.extra.km)} km a ${passoTesto(st.migliore.extra.passo)})<br>Ultima: ${kmT(u.extra.km)} km in ${tempoTesto(u.extra.secondi)} (${dataIt(u.data)})`,
         azioni: [{ t: "apri", hash: "#/corsa", etichetta: "📈 Grafici della corsa" }] };
     }
     if (r.cosa === "palestra") {
@@ -3196,7 +3265,7 @@ async function renderPagina() {
     else if (sez === "diario") await (arg ? vistaDiario(arg) : vistaDiarioMenu());
     else if (sez === "io") await vistaIo();
     else if (sez === "palestra") await (arg ? vistaEsercizio(arg) : vistaPalestra());
-    else if (sez === "corsa") await vistaCorsa();
+    else if (sez === "corsa") await vistaCorsa(arg);
     else if (sez === "corpo") await vistaCorpo();
     else if (sez === "cartelle") await vistaCartelle();
     else if (sez === "carte") await vistaCarte();

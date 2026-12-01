@@ -192,6 +192,20 @@ def init_db():
                 if not con.execute("SELECT 1 FROM cartelle WHERE padre=? AND lower(nome)=lower(?)", (r_id, nome)).fetchone():
                     con.execute("INSERT INTO cartelle (nome, padre, icona, ordine) VALUES (?,?,?,?)", (nome, r_id, icona, i))
             imp_set(con, "pagamenti_v1", "1")
+        if not imp_get(con, "corse_luogo_v1"):
+            visti = {}
+            for r in con.execute("SELECT id, commento, extra FROM diario WHERE tipo='corsa' ORDER BY id").fetchall():
+                nota = (r["commento"] or "").strip()
+                if not nota:
+                    continue
+                ex = json.loads(r["extra"] or "{}")
+                if not ex.get("luogo"):
+                    n = re.sub(r"^(?:percorso|giro|corsa)\s+(?:al|alla|a|del|della|di|presso)?\s*", "", nota, flags=re.I).strip() or nota
+                    if n == n.lower():
+                        n = n.title()
+                    ex["luogo"] = visti.setdefault(n.lower(), n)[:80]
+                con.execute("UPDATE diario SET commento='', extra=? WHERE id=?", (json.dumps(ex), r["id"]))
+            imp_set(con, "corse_luogo_v1", "1")
         if not imp_get(con, "inventari_v1"):
             inv = con.execute("SELECT id FROM cartelle WHERE tipo='lavoro' AND lower(nome)='inventari'").fetchone()
             if inv:
@@ -1145,7 +1159,7 @@ def _norm_extra(tipo: str, e: dict | None) -> dict:
             raise HTTPException(400, "Distanza non valida")
         if not 0 < secondi <= 172800:
             raise HTTPException(400, "Tempo non valido")
-        return {"km": km, "secondi": secondi, "passo": round(secondi / km)}
+        return {"km": km, "secondi": secondi, "passo": round(secondi / km), "luogo": str(e.get("luogo") or "").strip()[:80] or None}
     if tipo == "peso":
         peso = _numero(e.get("peso"))
         if not peso or not 20 <= peso <= 400:

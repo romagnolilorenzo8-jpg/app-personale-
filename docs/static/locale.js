@@ -186,6 +186,19 @@
       if (!figli.includes(CATEGORIE_PAG[i][0].toLowerCase())) await aggiungi("cartelle", { nome: CATEGORIE_PAG[i][0], icona: CATEGORIE_PAG[i][1], padre: r.id, ordine: i });
     await kv.set("pagamenti_v1", true);
   }
+  /* Corse: nelle note c'era scritto dove avevo corso. Lo sposto nel campo Luogo e lascio le note vuote. */
+  const nomeLuogo = (t) => { t = t.trim().replace(/^(?:percorso|giro|corsa)\s+(?:al|alla|a|del|della|di|presso)?\s*/i, ""); return t && t === t.toLowerCase() ? t.replace(/(^|\s)(\p{L})/gu, (m, a, b) => a + b.toUpperCase()) : t; };
+  async function corseLuoghi() {
+    if (await kv.get("corse_luogo_v1")) return;
+    const visti = {};
+    for (const x of (await tutti("diario")).filter((y) => y.tipo === "corsa").sort((a, b) => a.id - b.id)) {
+      const nota = String(x.commento || "").trim(); if (!nota) continue;
+      const ex = x.extra || {};
+      if (!ex.luogo) { const n = nomeLuogo(nota), k = n.toLowerCase(); visti[k] ||= n; ex.luogo = visti[k].slice(0, 80); }
+      x.extra = ex; x.commento = ""; await scrivi("diario", x);
+    }
+    await kv.set("corse_luogo_v1", true);
+  }
   async function preparaArchivio() {
     await seminaCartelle();
     await unisciDoppioni();
@@ -194,6 +207,7 @@
     await cartelleInventari();
     await riquadriLavori();
     await cartellePagamenti();
+    await corseLuoghi();
   }
 
   async function discendenti(id) {
@@ -454,7 +468,7 @@
       const km = numero(e.km), secondi = Math.round(+e.secondi || 0);
       if (!km || km <= 0 || km > 500) throw errore(400, "Distanza non valida");
       if (!secondi || secondi <= 0 || secondi > 172800) throw errore(400, "Tempo non valido");
-      return { km, secondi, passo: Math.round(secondi / km) };
+      return { km, secondi, passo: Math.round(secondi / km), luogo: String(e.luogo || "").trim().slice(0, 80) || null };
     }
     if (tipo === "peso") {
       const peso = numero(e.peso);
