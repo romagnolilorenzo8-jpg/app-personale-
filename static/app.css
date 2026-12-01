@@ -1212,3 +1212,18 @@ button.vuoto-mini { width: 100%; text-align: left; font: inherit; cursor: pointe
 .lt-testo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .lt-testo b { font-size: 15.5px; }
 .lt-testo small { font-size: 12.5px; color: var(--muted); }
+
+/* --- palestra: scelta della misura */
+.misure { display: flex; gap: 4px; background: var(--card2); border-radius: 12px; padding: 3px; margin: 2px 0 10px; }
+.misure button { flex: 1; border: 0; background: none; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--muted); padding: 7px 4px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
+.misure button.on { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
+/* --- appuntamenti completati */
+.cg-spunta { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--c); background: none; color: #fff; font-size: 14px; font-weight: 800;
+  display: grid; place-items: center; cursor: pointer; padding: 0; }
+.cg-app.fatto { opacity: .62; }
+.cg-app.fatto .cg-spunta { background: var(--ok); border-color: var(--ok); }
+.cg-app.fatto .cg-corpo b { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.cal-d em i.fatto { background: none; border: 1.5px solid var(--muted); width: 5px; height: 5px; box-sizing: border-box; }
+.ap-fatto { margin: 0 0 12px; }
+.ap-fatto.on { background: var(--ok) !important; color: #fff !important; }
+.ap-cat { grid-template-columns: repeat(3, 1fr); }
