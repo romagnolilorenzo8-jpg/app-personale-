@@ -149,6 +149,11 @@ def init_db():
             con.execute("ALTER TABLE cartelle ADD COLUMN tipo TEXT")
         if "note" not in colonne:
             con.execute("ALTER TABLE cartelle ADD COLUMN note TEXT")
+        col_app = {r["name"] for r in con.execute("PRAGMA table_info(appuntamenti)")}
+        if "completato" not in col_app:
+            con.execute("ALTER TABLE appuntamenti ADD COLUMN completato INTEGER DEFAULT 0")
+        if "doc" not in col_app:
+            con.execute("ALTER TABLE appuntamenti ADD COLUMN doc INTEGER")
         if not imp_get(con, "token_api"):
             imp_set(con, "token_api", secrets.token_urlsafe(24))
             imp_set(con, "token_calendario", secrets.token_urlsafe(24))
@@ -206,6 +211,10 @@ def init_db():
                     ex["luogo"] = visti.setdefault(n.lower(), n)[:80]
                 con.execute("UPDATE diario SET commento='', extra=? WHERE id=?", (json.dumps(ex), r["id"]))
             imp_set(con, "corse_luogo_v1", "1")
+        if not imp_get(con, "scadenze_cal_v1"):
+            for r in con.execute("SELECT id FROM documenti WHERE scadenza IS NOT NULL").fetchall():
+                _sincronizza_scadenza(con, r["id"])
+            imp_set(con, "scadenze_cal_v1", "1")
         if not imp_get(con, "inventari_v1"):
             inv = con.execute("SELECT id FROM cartelle WHERE tipo='lavoro' AND lower(nome)='inventari'").fetchone()
             if inv:
@@ -246,8 +255,6 @@ def _icona_auto(nome: str) -> str:
             return v
     return "📁"
 
-
-init_db()
 
 
 # ===================================================================== sicurezza
@@ -679,6 +686,8 @@ async def carica(request: Request, who=Depends(autorizzato)):
         with db() as con:
             if scadenza:
                 con.execute(f"UPDATE documenti SET scadenza=? WHERE id IN ({','.join('?' * len(nuovi))})", [scadenza, *nuovi])
+                for did in nuovi:
+                    _sincronizza_scadenza(con, did)
             if nome_scelto and len(nuovi) == 1:
                 vecchio = con.execute("SELECT nome FROM documenti WHERE id=?", (nuovi[0],)).fetchone()["nome"]
                 est = Path(vecchio).suffix
@@ -714,6 +723,8 @@ def modifica_doc(did: int, body: DocMod, _=Depends(sessione)):
         elif body.scadenza:
             date.fromisoformat(body.scadenza)
             con.execute("UPDATE documenti SET scadenza=? WHERE id=?", (body.scadenza, did))
+        if body.togli_scadenza or body.scadenza or body.nome:
+            _sincronizza_scadenza(con, did)
     return {"ok": True}
 
 
@@ -724,6 +735,7 @@ def elimina_doc(did: int, _=Depends(sessione)):
         if not r:
             raise HTTPException(404)
         con.execute("DELETE FROM documenti WHERE id=?", (did,))
+        _sincronizza_scadenza(con, did)
     (FILES / r["file"]).unlink(missing_ok=True)
     (MINI / (Path(r["file"]).stem + ".jpg")).unlink(missing_ok=True)
     return {"ok": True}
@@ -959,6 +971,8 @@ class Appuntamento(BaseModel):
     note: str = ""
     categoria: str = "altro"
     icona: str = "📅"
+    completato: bool = False
+    doc: int | None = None
 
 
 def _norm_app(a: Appuntamento) -> Appuntamento:
@@ -983,6 +997,7 @@ def _norm_app(a: Appuntamento) -> Appuntamento:
 def _app_dict(r) -> dict:
     d = dict(r)
     d["tutto_il_giorno"] = bool(d["tutto_il_giorno"])
+    d["completato"] = bool(d.get("completato"))
     return d
 
 
@@ -1002,13 +1017,33 @@ def appuntamenti(tutti: bool = False, _=Depends(autorizzato)):
         return [_app_dict(r) for r in q]
 
 
+def _sincronizza_scadenza(con, did: int):
+    """Un documento con scadenza ha il suo appuntamento "Scadenza …" (tutto il giorno) nel calendario."""
+    d = con.execute("SELECT nome, scadenza FROM documenti WHERE id=?", (did,)).fetchone()
+    legati = con.execute("SELECT id, inizio, completato FROM appuntamenti WHERE doc=? ORDER BY id", (did,)).fetchall()
+    if not d or not d["scadenza"]:
+        con.execute("DELETE FROM appuntamenti WHERE doc=?", (did,))
+        return
+    titolo = "Scadenza " + re.sub(r"\.[a-z0-9]{1,5}$", "", d["nome"] or "documento", flags=re.I)
+    if legati:
+        a = legati[0]
+        fatto = int(a["completato"] or 0) if a["inizio"] == d["scadenza"] else 0
+        con.execute("UPDATE appuntamenti SET titolo=?, inizio=?, fine=?, tutto_il_giorno=1, categoria='scadenza', icona='⏰', completato=? WHERE id=?",
+                    (titolo, d["scadenza"], d["scadenza"], fatto, a["id"]))
+        for x in legati[1:]:
+            con.execute("DELETE FROM appuntamenti WHERE id=?", (x["id"],))
+    else:
+        _inserisci(con, Appuntamento(titolo=titolo, inizio=d["scadenza"], fine=d["scadenza"], tutto_il_giorno=True,
+                                     categoria="scadenza", icona="⏰", note="Documento in LifeApp", doc=did))
+
+
 def _inserisci(con, a: Appuntamento) -> dict:
     a = _norm_app(a)
     uid = f"{uuid.uuid4()}@scrigno"
-    cur = con.execute("INSERT INTO appuntamenti (uid, titolo, inizio, fine, tutto_il_giorno, luogo, note, categoria, icona, creato) "
-                      "VALUES (?,?,?,?,?,?,?,?,?,?)", (uid, a.titolo.strip(), a.inizio, a.fine, int(a.tutto_il_giorno),
-                                                     a.luogo, a.note, a.categoria, a.icona,
-                                                     datetime.now(TZ).isoformat(timespec="seconds")))
+    cur = con.execute("INSERT INTO appuntamenti (uid, titolo, inizio, fine, tutto_il_giorno, luogo, note, categoria, icona, creato, completato, doc) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (uid, a.titolo.strip(), a.inizio, a.fine, int(a.tutto_il_giorno),
+                                                         a.luogo, a.note, a.categoria, a.icona,
+                                                         datetime.now(TZ).isoformat(timespec="seconds"), int(a.completato), a.doc))
     return _app_dict(con.execute("SELECT * FROM appuntamenti WHERE id=?", (cur.lastrowid,)).fetchone())
 
 
@@ -1062,8 +1097,8 @@ def modifica_appuntamento(aid: int, a: Appuntamento, _=Depends(sessione)):
     a = _norm_app(a)
     with db() as con:
         con.execute("UPDATE appuntamenti SET titolo=?, inizio=?, fine=?, tutto_il_giorno=?, luogo=?, note=?, "
-                    "categoria=?, icona=? WHERE id=?", (a.titolo, a.inizio, a.fine, int(a.tutto_il_giorno), a.luogo,
-                                                     a.note, a.categoria, a.icona, aid))
+                    "categoria=?, icona=?, completato=? WHERE id=?", (a.titolo, a.inizio, a.fine, int(a.tutto_il_giorno), a.luogo,
+                                                                    a.note, a.categoria, a.icona, int(a.completato), aid))
     return {"ok": True}
 
 
@@ -1345,7 +1380,7 @@ def feed_calendario(token: str):
         if not hmac.compare_digest(token, imp_get(con, "token_calendario", "")):
             raise HTTPException(404)
         eventi = [_ev_ics(r) for r in con.execute("SELECT * FROM appuntamenti")]
-        for r in con.execute("SELECT * FROM documenti WHERE scadenza IS NOT NULL"):
+        for r in con.execute("SELECT * FROM documenti WHERE scadenza IS NOT NULL AND id NOT IN (SELECT doc FROM appuntamenti WHERE doc IS NOT NULL)"):
             eventi.append({"uid": f"scadenza-{r['id']}@scrigno", "titolo": f"⏰ Scadenza: {Path(r['nome']).stem}",
                            "inizio": r["scadenza"], "fine": r["scadenza"], "tutto_il_giorno": True,
                            "note": f"Documento in LifeApp: {_percorso_cartella(con, r['cartella'])}",
@@ -1392,6 +1427,10 @@ def home():
 @app.get("/salute")
 def salute():
     return PlainTextResponse("ok")
+
+
+# il database si prepara quando tutto è definito (le migrazioni usano funzioni scritte più sotto)
+init_db()
 
 
 if __name__ == "__main__":

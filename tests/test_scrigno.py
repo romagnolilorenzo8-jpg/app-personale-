@@ -142,3 +142,25 @@ def test_corse_note_diventano_luogo():
     corse = {x["id"]: x for x in c.get("/api/diario?tipo=corsa").json()}
     assert [corse[i]["extra"].get("luogo") for i in ids] == ["Cus Camerino", "Cus Camerino", None]
     assert all(corse[i]["commento"] == "" for i in ids)
+
+
+def test_scadenze_nel_calendario_e_completati():
+    """Un documento con scadenza crea l'appuntamento "Scadenza …" di tutto il giorno; si sposta, si toglie, si completa."""
+    c = TestClient(app)
+    assert c.post("/api/accedi", json={"password": "segreta2"}).status_code == 200
+    r = c.post("/api/documenti", files={"file": ("bollo motorino 2027.pdf", b"%PDF", "application/pdf")}, data={"scadenza": "2027-03-10"}).json()
+    did = r["ids"][0]
+    legati = lambda: [a for a in c.get("/api/appuntamenti?tutti=true").json() if a.get("doc") == did]
+    a = legati()
+    assert len(a) == 1 and a[0]["titolo"] == "Scadenza bollo motorino 2027" and a[0]["tutto_il_giorno"] and a[0]["inizio"] == "2027-03-10" and a[0]["categoria"] == "scadenza"
+    c.patch(f"/api/documenti/{did}", json={"scadenza": "2027-04-01"})
+    assert [x["inizio"] for x in legati()] == ["2027-04-01"]
+    x = legati()[0]
+    c.put(f"/api/appuntamenti/{x['id']}", json={**x, "completato": True})
+    assert legati()[0]["completato"] is True
+    c.patch(f"/api/documenti/{did}", json={"togli_scadenza": True})
+    assert legati() == []
+    c.patch(f"/api/documenti/{did}", json={"scadenza": "2027-05-05"})
+    assert len(legati()) == 1
+    c.delete(f"/api/documenti/{did}")
+    assert legati() == []

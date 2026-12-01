@@ -199,6 +199,21 @@
     }
     await kv.set("corse_luogo_v1", true);
   }
+  /* Un documento con scadenza ha il suo appuntamento "Scadenza …" (tutto il giorno) nel calendario.
+     Cambia la scadenza → si sposta; tolgo la scadenza o il documento → sparisce. */
+  const titoloScadenza = (nome) => "Scadenza " + String(nome || "documento").replace(/\.[a-z0-9]{1,5}$/i, "");
+  async function sincronizzaScadenza(docId) {
+    const d = await leggi("documenti", docId), legati = (await tutti("appuntamenti")).filter((a) => a.doc === docId);
+    if (!d || !d.scadenza) { for (const a of legati) await togli("appuntamenti", a.id); return; }
+    const dati = { titolo: titoloScadenza(d.nome), inizio: d.scadenza, fine: d.scadenza, tutto_il_giorno: true, categoria: "scadenza", icona: "⏰", doc: docId };
+    if (legati.length) { const a = legati[0]; await scrivi("appuntamenti", { ...a, ...dati, completato: a.inizio === d.scadenza ? !!a.completato : false }); for (const x of legati.slice(1)) await togli("appuntamenti", x.id); }
+    else await aggiungi("appuntamenti", { ...normalizza({ ...dati, luogo: "", note: "Documento in LifeApp" }), uid: `scadenza-${docId}-${Date.now()}@scrigno`, creato: adesso() });
+  }
+  async function scadenzeInCalendario() {
+    if (await kv.get("scadenze_cal_v1")) return;
+    for (const d of (await tutti("documenti")).filter((x) => x.scadenza)) await sincronizzaScadenza(d.id);
+    await kv.set("scadenze_cal_v1", true);
+  }
   async function preparaArchivio() {
     await seminaCartelle();
     await unisciDoppioni();
@@ -208,6 +223,7 @@
     await riquadriLavori();
     await cartellePagamenti();
     await corseLuoghi();
+    await scadenzeInCalendario();
   }
 
   async function discendenti(id) {
@@ -238,6 +254,7 @@
         note: "", scadenza: scadenza || null, creato: adesso(), origine: "app" });
       await scrivi("blob", { id, blob: new Blob([dati], { type: f.type || "application/octet-stream" }) });
       ids.push(id);
+      if (scadenza) await sincronizzaScadenza(id);
     }
     return { ok: true, ids };
   }
@@ -293,6 +310,8 @@
       } else a.fine = a.fine.slice(0, 16);
     }
     a.titolo = a.titolo.trim();
+    a.completato = !!a.completato;
+    a.doc = Number.isInteger(+a.doc) && +a.doc > 0 ? +a.doc : null;
     return a;
   }
 
@@ -581,10 +600,12 @@
         if (B.sposta) d.cartella = B.cartella ?? null;
         if (B.note != null) d.note = B.note;
         if (B.togli_scadenza) d.scadenza = null; else if (B.scadenza) d.scadenza = B.scadenza;
-        await scrivi("documenti", d); return { ok: true };
+        await scrivi("documenti", d);
+        if (B.togli_scadenza || B.scadenza || B.nome) await sincronizzaScadenza(id);
+        return { ok: true };
       }
       if (M === "DELETE") {
-        await togli("documenti", id); await togli("blob", id);
+        await togli("documenti", id); await togli("blob", id); await sincronizzaScadenza(id);
         if (urlCache.has(id)) { URL.revokeObjectURL(urlCache.get(id)); urlCache.delete(id); }
         return { ok: true };
       }

@@ -16,6 +16,7 @@ const MESI_L = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "l
 const GIORNI = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
 const COLORI = ["#5b5bf6", "#e5484d", "#0ea5a4", "#e8a23a", "#8b5cf6", "#2fa66a", "#ec4899", "#3b82f6", "#64748b"];
 const GRUPPI_APP = {
+  scadenza: { ico: "⏰", nome: "Scadenze", col: "#f97316", cat: ["scadenza"] },
   personale: { ico: "🙋", nome: "Personali", col: "#ec4899", cat: ["personale", "casa", "veicoli"] },
   universita: { ico: "🎓", nome: "Università", col: "#f59e0b", cat: ["universita"] },
   lavoro: { ico: "💼", nome: "Lavoro", col: "#14b8a6", cat: ["lavoro"] },
@@ -619,8 +620,8 @@ async function vistaHome() {
   let visibili = [];
   const disegnaApp = () => {
     const on = filtriApp(), conte = {};
-    appts.forEach((a) => { const k = gruppoDi(a.categoria); conte[k] = (conte[k] || 0) + 1; });
-    visibili = vociProssime(appts.filter((a) => on.includes(gruppoDi(a.categoria))).slice(0, 8));
+    appts.filter((a) => !a.completato).forEach((a) => { const k = gruppoDi(a.categoria); conte[k] = (conte[k] || 0) + 1; });
+    visibili = vociProssime(appts.filter((a) => !a.completato && on.includes(gruppoDi(a.categoria))).slice(0, 8));
     $("#h-app").innerHTML = htmlFiltriApp(conte) + (!on.length ? `<div class="card vuoto-mini">Hai spento tutte le categorie: tocca quelle che vuoi vedere.</div>`
       : visibili.length ? htmlProssimiColore(visibili) : `<button class="card vuoto-mini" id="h-vuoto">✨ Niente in programma${on.length < Object.keys(GRUPPI_APP).length ? " in queste categorie" : ""}. <b>Aggiungi un appuntamento →</b></button>`);
   };
@@ -1160,14 +1161,14 @@ async function vistaAgenda() {
       const d = new Date(inizio.getFullYear(), inizio.getMonth(), inizio.getDate() + i), k = isoLocale(d), l = mappa[k] || [];
       if (i === 35 && d.getMonth() !== m - 1) break;   // 5 righe quando bastano
       const cls = [d.getMonth() !== m - 1 ? "fuori" : "", k === oggiIso() ? "oggi" : "", k === cal.giorno ? "sel" : "", l.length ? "pieno" : ""].filter(Boolean).join(" ");
-      const punti = [...new Set(l.map((a) => GRUPPI_APP[gruppoDi(a.categoria)].col))].slice(0, 3).map((c) => `<i style="--c:${c}"></i>`).join("");
+      const punti = [...new Set(l.map((a) => (a.completato ? "fatto" : GRUPPI_APP[gruppoDi(a.categoria)].col)))].slice(0, 3).map((c) => (c === "fatto" ? `<i class="fatto"></i>` : `<i style="--c:${c}"></i>`)).join("");
       h += `<button type="button" class="cal-d ${cls}" data-g="${k}" aria-label="${d.getDate()} ${MESI_L[d.getMonth()]}${l.length ? `, ${l.length} appuntament${l.length === 1 ? "o" : "i"}` : ""}"><span>${d.getDate()}</span><em>${punti}</em></button>`;
     }
     $("#cal-griglia").innerHTML = h;
   };
   const rigaApp = (a) => {
     const gr = GRUPPI_APP[gruppoDi(a.categoria)];
-    return `<div class="cg-app" data-app="${a.id}" style="--c:${gr.col}"><div class="cg-ora">${a.tutto_il_giorno ? "tutto il giorno" : `${oraDa(a.inizio)}<small>${oraDa(a.fine)}</small>`}</div>
+    return `<div class="cg-app ${a.completato ? "fatto" : ""}" data-app="${a.id}" style="--c:${gr.col}"><button type="button" class="cg-spunta" data-fatto="${a.id}" aria-label="${a.completato ? "Segna come da fare" : "Segna come completato"}">${a.completato ? "✓" : ""}</button><div class="cg-ora">${a.tutto_il_giorno ? "tutto il giorno" : `${oraDa(a.inizio)}<small>${oraDa(a.fine)}</small>`}</div>
       <div class="cg-corpo"><b>${esc(a.icona || gr.ico)} ${esc(a.titolo)}</b><span>${gr.nome}${a.luogo ? " · 📍 " + esc(a.luogo) : ""}</span></div><span class="dx">›</span></div>`;
   };
   const disegnaGiorno = () => {
@@ -1196,8 +1197,14 @@ async function vistaAgenda() {
   $("#calendario").addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; }, { passive: true });
   $("#calendario").addEventListener("touchend", (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 55) vai(dx < 0 ? 1 : -1); });
   collegaFiltriApp($("#cal-filtri"), () => { mappa = perGiorno(); disegnaFiltri(); disegnaMese(); disegnaGiorno(); });
-  $("#cal-giorno").onclick = (e) => {
+  $("#cal-giorno").onclick = async (e) => {
     if (e.target.closest("#cg-nuovo, #cg-vuoto")) return schedaAppuntamento({ inizio: cal.giorno }, vistaAgenda);
+    const sp = e.target.closest("[data-fatto]");
+    if (sp) {
+      const a = tutti.find((x) => x.id === +sp.dataset.fatto); a.completato = !a.completato;
+      await api(`/api/appuntamenti/${a.id}`, { method: "PUT", json: a });
+      toast(a.completato ? "✅ Completato: resta nel calendario, non più in Home" : "↩️ Di nuovo da fare"); mappa = perGiorno(); disegnaMese(); disegnaGiorno(); return;
+    }
     const v = e.target.closest("[data-app]"); if (v) schedaAppuntamento(tutti.find((a) => a.id === +v.dataset.app), vistaAgenda);
   };
   $("#collega") && ($("#collega").onclick = () => configuraCalendario());
@@ -1213,7 +1220,7 @@ const hhmm = (n) => { n = Math.max(0, Math.min(23 * 60 + 59, n)); return `${Stri
 function schedaAppuntamento(a = {}, dopo) {
   const nuovo = !a.id;
   let gr = a.categoria ? gruppoDi(a.categoria) : memo.get("ultima-cat-app") && GRUPPI_APP[memo.get("ultima-cat-app")] ? memo.get("ultima-cat-app") : "personale";
-  let tutto = !!a.tutto_il_giorno, capito = null;
+  let tutto = !!a.tutto_il_giorno, capito = null, completato = !!a.completato;
   const g0 = (a.inizio || oggiIso()).slice(0, 10), da0 = oraDa(a.inizio) || "09:00", al0 = oraDa(a.fine) || hhmm(minutiDi(da0) + 60);
   let durata = Math.max(15, minutiDi(al0) - minutiDi(da0));
   const v = foglio(`<h3>${nuovo ? "Nuovo appuntamento" : "Appuntamento"} ${xBtn}</h3>
@@ -1234,6 +1241,7 @@ function schedaAppuntamento(a = {}, dopo) {
     <details class="ap-altro" ${a.luogo || a.note ? "open" : ""}><summary>📍 Luogo e note</summary>
       <label class="campo"><span>Dove</span><input type="text" id="ap-luogo" value="${esc(a.luogo || "")}" placeholder="Es. Studio dentistico, via Roma 12"></label>
       <label class="campo"><span>Note</span><input type="text" id="ap-note" value="${esc(a.note || "")}" placeholder="Es. portare le analisi"></label></details>
+    ${nuovo ? "" : `<button type="button" class="chip ap-fatto ${a.completato ? "on" : ""}" id="ap-fatto">${a.completato ? "✓ Completato" : "Segna come completato"}</button>`}
     <button class="btn block" id="ap-salva">${nuovo ? "Salva" + (comandoCalPronto() ? " e aggiungi al Calendario" : "") : "Salva modifiche"}</button>
     ${nuovo ? "" : `<div class="azioni"><button class="btn sec" id="ap-cal">📲 Al Calendario</button><button class="btn danger" id="ap-del">🗑️ Elimina</button></div>`}`);
   const q = (s) => $(s, v);
@@ -1283,7 +1291,7 @@ function schedaAppuntamento(a = {}, dopo) {
     const stesso = a.categoria && gruppoDi(a.categoria) === gr;
     const icona = stesso && a.icona ? a.icona : capito && gruppoDi(capito.categoria) === gr && capito.icona ? capito.icona : GRUPPI_APP[gr].ico;
     return { ...(nuovo ? {} : a), titolo: q("#ap-tit").value.trim(), categoria: stesso ? a.categoria : capito && gruppoDi(capito.categoria) === gr ? capito.categoria : gr, icona,
-      tutto_il_giorno: tutto, inizio: tutto ? g : `${g}T${da}`, fine: tutto ? g : `${g}T${al}`, luogo: q("#ap-luogo").value.trim(), note: q("#ap-note").value.trim() };
+      tutto_il_giorno: tutto, inizio: tutto ? g : `${g}T${da}`, fine: tutto ? g : `${g}T${al}`, luogo: q("#ap-luogo").value.trim(), note: q("#ap-note").value.trim(), completato };
   };
   q("#ap-salva").onclick = async () => {
     const dati = leggi();
@@ -1298,6 +1306,7 @@ function schedaAppuntamento(a = {}, dopo) {
     } catch (err) { toast("⚠️ " + err.message); }
   };
   q("#ap-cal") && (q("#ap-cal").onclick = () => { v.remove(); aggiungiAlCalendario(leggi()); });
+  q("#ap-fatto") && (q("#ap-fatto").onclick = () => { completato = !completato; q("#ap-fatto").classList.toggle("on", completato); q("#ap-fatto").textContent = completato ? "✓ Completato" : "Segna come completato"; });
   q("#ap-del") && (q("#ap-del").onclick = async () => {
     if (!(await conferma(`Eliminare “${a.titolo}”?`))) return;
     await api(`/api/appuntamenti/${a.id}`, { method: "DELETE" }); v.remove(); toast("🗑️ Eliminato"); if (dopo) dopo();
@@ -2002,10 +2011,27 @@ async function vistaIo() {
 
 
 /* ================================================================== PALESTRA */
-/* Forza stimata = massimale stimato (formula di Epley): il peso che potresti sollevare una volta sola.
-   carico × (1 + ripetizioni / 30). Rende confrontabili serie con carichi e ripetizioni diversi.
+/* Forza stimata = massimale stimato: il peso che potresti sollevare una volta sola.
+   Media delle formule di Epley e Brzycki, affidabili fino a ~12 ripetizioni: oltre, le ripetizioni in più
+   non gonfiano il numero (20 kg × 20 non "vale" 33 kg). Rende confrontabili serie con carichi e ripetizioni diversi.
    Esercizi a corpo libero (carico 0): si segue il numero di ripetizioni. */
-const forzaStimata = (kg, reps) => (kg > 0 ? (reps <= 1 ? kg : kg * (1 + reps / 30)) : reps);
+const forzaStimata = (kg, reps) => {
+  if (!(kg > 0)) return reps;
+  if (reps <= 1) return kg;
+  const r = Math.min(reps, 12);
+  return (kg * (1 + r / 30) + (kg * 36) / (37 - r)) / 2;
+};
+/* misure di un giorno di allenamento */
+const MISURE_ES = { forza: ["💪", "Forza stimata"], carico: ["🏋️", "Carico massimo"], volume: ["📦", "Volume"] };
+function misuraGiorno(d, m, lib) {
+  if (m === "carico") return lib ? Math.max(...d.set.map((x) => x.reps || 0)) : Math.max(...d.set.map((x) => x.kg || 0));
+  if (m === "volume") return d.set.reduce((t, x) => t + (lib ? x.reps || 0 : (x.kg || 0) * (x.reps || 0)), 0);
+  return d.forza;
+}
+const nomeMisura = (m, lib) => (lib ? { forza: "Ripetizioni (serie migliore)", carico: "Ripetizioni massime", volume: "Ripetizioni totali" } : { forza: "Forza stimata (1 ripetizione)", carico: "Carico più pesante", volume: "Volume (kg × ripetizioni)" })[m];
+const SPIEGA_MISURE = (lib) => lib ? "Un punto per ogni giorno di allenamento. <b>Ripetizioni</b> della serie migliore, oppure il totale di tutte le serie."
+  : `Un punto per ogni giorno di allenamento.<br><b>Forza stimata</b>: il peso che potresti sollevare una volta sola, calcolato dalla serie migliore (es. 80 kg × 8 ≈ 100 kg; oltre 12 ripetizioni non aumenta).
+     <b>Carico massimo</b>: il peso più alto usato quel giorno. <b>Volume</b>: tutto il lavoro fatto, la somma di kg × ripetizioni di tutte le serie.`;
 const kgTesto = (n) => (n == null ? "—" : (Math.round(n * 10) / 10).toLocaleString("it-IT") + " kg");
 const valoreForza = (kg, n) => (kg > 0 ? kgTesto(n) : `${Math.round(n)} rip.`);
 const chiaveEs = (n) => n.trim().toLowerCase();
@@ -2057,15 +2083,19 @@ function htmlGiorno(d) {
     <div class="corpo"><div class="tit">${GIORNI[x.getDay()][0].toUpperCase() + GIORNI[x.getDay()].slice(1)} · ${d.esercizi.length} eserciz${d.esercizi.length === 1 ? "io" : "i"} · ${d.serie} serie</div>
     <div class="sub">${d.esercizi.map((e) => esc(e.nome)).join(" · ")}</div></div><div class="dx">›</div></a>`;
 }
-function graficoEsercizio(el, g) {
+function graficoEsercizio(el, g, m = "forza") {
   el.innerHTML = "";
   if (g.giorni.length < 2) { el.innerHTML = `<div class="small muted" style="padding:14px 4px">Hai fatto <b>${esc(g.nome)}</b> in un solo allenamento: dal prossimo vedrai qui l'andamento.</div>`; return; }
-  const lib = g.corpoLibero, vals = g.forze.map((v) => Math.round(v * 10) / 10);
+  const lib = g.corpoLibero, vals = g.giorni.map((d) => Math.round(misuraGiorno(d, m, lib) * 10) / 10);
+  const fmt = (v) => (lib ? String(Math.round(v)) : m === "volume" ? Math.round(v).toLocaleString("it-IT") : kgTesto(v).replace(" kg", ""));
+  const iv = intervalloY(vals);
   window.Grafici.linea(el, { categorie: g.giorni.map((d) => dataIt(d.data).replace(/ \d{4}$/, "")),
     etichette: g.giorni.map((d) => `Allenamento del ${dataIt(d.data)} · ${testoSerie(extraGiorno(d))}`),
-    serie: [{ nome: lib ? "Ripetizioni (serie migliore)" : "Forza stimata (serie migliore)", slot: 1, tipo: "linea", punti: true, valori: vals }], ...intervalloY(vals),
-    formato: (v) => (lib ? String(Math.round(v)) : kgTesto(v).replace(" kg", "")), titoloTabella: "Vedi i numeri in tabella" });
+    serie: [{ nome: nomeMisura(m, lib), slot: m === "volume" ? 3 : m === "carico" ? 2 : 1, tipo: "linea", punti: true, valori: vals }],
+    ...(m === "volume" ? { ...iv, yMin: 0, tickY: iv.tickY.filter((t) => t >= 0).length > 1 ? [0, ...iv.tickY.filter((t) => t > 0)] : iv.tickY } : iv),
+    formato: fmt, titoloTabella: "Vedi i numeri in tabella" });
 }
+const htmlMisure = (id, attiva = "forza") => `<div class="misure" id="${id}">${Object.entries(MISURE_ES).map(([k, [ico, n]]) => `<button type="button" class="${k === attiva ? "on" : ""}" data-m="${k}">${ico} ${n}</button>`).join("")}</div>`;
 
 function bmi(peso, altezza) {
   if (!peso || !altezza) return null;
@@ -2096,7 +2126,8 @@ async function vistaPalestra() {
     <button class="btn block" id="nuovo-es" style="margin:4px 0 6px">➕ Registra un esercizio</button>
     ${esercizi.length ? `<div class="grafico-card"><div class="g-tit">📈 Andamento per esercizio</div>
       <div class="pronti scorri" id="es-scelta">${esercizi.map((g, i) => `<button type="button" class="chip ${i === esPrimo ? "on" : ""}" data-es="${i}">${esc(g.nome)}</button>`).join("")}</div>
-      <div id="g-es"></div><p class="small muted" style="margin:6px 4px 2px">Un punto per ogni allenamento: conta la serie migliore di quel giorno.</p></div>
+      ${htmlMisure("es-misura")}
+      <div id="g-es"></div><details class="spiega-forma"><summary>Cosa misurano?</summary><p>${SPIEGA_MISURE(false)}</p></details></div>
       <div class="sezione"><h2>🗓️ Allenamenti</h2>${giorni.length > 4 ? `<a href="#/allenamento">Tutti (${giorni.length}) ›</a>` : `<span class="muted small">${giorni.length}</span>`}</div>
       <div class="lista" id="allenamenti">${giorni.slice(0, 4).map(htmlGiorno).join("")}</div>` : ""}
     ${esercizi.length ? `<div class="sezione"><h2>I miei esercizi</h2><span class="muted small">${esercizi.length}</span></div>
@@ -2109,8 +2140,11 @@ async function vistaPalestra() {
   const ric = () => vistaPalestra();
   $("#nuovo-es").onclick = () => registraEsercizio(null, ric);
   if ($("#g-es")) {
-    graficoEsercizio($("#g-es"), esercizi[esPrimo]);
-    $("#es-scelta").onclick = (e) => { const b = e.target.closest("[data-es]"); if (!b) return; $$("#es-scelta .chip").forEach((x) => x.classList.toggle("on", x === b)); graficoEsercizio($("#g-es"), esercizi[+b.dataset.es]); };
+    let scelto = esPrimo, misura = memo.get("misura-es") || "forza";
+    const disegna = () => { $$("#es-misura button").forEach((x) => x.classList.toggle("on", x.dataset.m === misura)); graficoEsercizio($("#g-es"), esercizi[scelto], misura); };
+    $("#es-scelta").onclick = (e) => { const b = e.target.closest("[data-es]"); if (!b) return; scelto = +b.dataset.es; $$("#es-scelta .chip").forEach((x) => x.classList.toggle("on", x === b)); disegna(); };
+    $("#es-misura").onclick = (e) => { const b = e.target.closest("[data-m]"); if (!b) return; misura = b.dataset.m; memo.set("misura-es", misura); disegna(); };
+    disegna();
   }
 }
 
@@ -2127,8 +2161,8 @@ async function vistaEsercizio(nome) {
         <div><div class="bil-et">Record</div><div class="bil-n">${valoreForza(lib ? 0 : 1, g.record)}</div></div>
         <div><div class="bil-et">Progresso</div><div class="bil-n ${g.progresso >= 0 ? "su" : "giu"}">${n > 1 ? (g.progresso >= 0 ? "+" : "") + dec(g.progresso, 0) + "%" : "—"}</div><div class="bil-sub">dal primo allenamento</div></div>
       </div></div>
-    <div class="grafico-card"><div class="g-tit">${lib ? "Ripetizioni" : "Forza stimata"} per allenamento</div><div id="g-forza"></div>
-      <p class="small muted" style="margin:6px 4px 2px">Un punto per ogni giorno di allenamento, con la serie migliore di quel giorno.${lib ? "" : " Forza stimata = carico × (1 + ripetizioni ÷ 30): così 80 kg × 8 (≈ 101 kg) vale più di 100 kg × 1."}</p></div>
+    <div class="grafico-card"><div class="g-tit">Andamento per allenamento</div>${htmlMisure("es-misura", memo.get("misura-es") || "forza")}<div id="g-forza"></div>
+      <details class="spiega-forma"><summary>Cosa misurano?</summary><p>${SPIEGA_MISURE(lib)}</p></details></div>
     <button class="btn block" id="agg-serie" style="margin:4px 0 4px">➕ Aggiungi ${esc(g.nome)}</button>
     <div class="sezione"><h2>Allenamenti</h2></div>
     <div class="lista" id="storico">${g.giorni.slice().reverse().map((d) => { const x = new Date(d.data + "T00:00"), com = d.voci.map((v) => v.commento).filter(Boolean).join(" · ");
@@ -2142,7 +2176,9 @@ async function vistaEsercizio(nome) {
     if (v.dataset.giorno) location.hash = "#/allenamento/" + v.dataset.giorno;
     else registraEsercizio(g.nome, ric, g.voci.find((x) => x.id === +v.dataset.al));
   };
-  graficoEsercizio($("#g-forza"), g);
+  const misuraEs = () => { const m = memo.get("misura-es") || "forza"; $$("#es-misura button").forEach((x) => x.classList.toggle("on", x.dataset.m === m)); graficoEsercizio($("#g-forza"), g, m); };
+  $("#es-misura").onclick = (e) => { const b = e.target.closest("[data-m]"); if (!b) return; memo.set("misura-es", b.dataset.m); misuraEs(); };
+  misuraEs();
 }
 
 /* Un giorno di allenamento (tutti gli esercizi di quel giorno) oppure l'elenco di tutti i giorni */
