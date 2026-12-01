@@ -123,7 +123,12 @@ def test_import_backup_iphone():
     assert r.status_code == 401
     r = c.post("/api/importa", files={"file": ("b.zip", dati, "application/zip")}, data={"password": "segreta123"})
     assert r.status_code == 200, r.text
-    assert r.json() == {"ok": True, "documenti": 2, "appuntamenti": 1, "password": 1, "diario": 0}
+    j = r.json()
+    assert j["ok"] and j["documenti"] == 2 and j["password"] == 1 and j["appuntamenti"] >= 1
+    # la scadenza del documento ha il suo appuntamento, collegato al documento giusto sul server
+    docs = {d["id"]: d for d in c.get("/api/documenti").json()}
+    scad = [a for a in c.get("/api/appuntamenti?tutti=true").json() if a.get("doc") in docs and docs[a["doc"]].get("scadenza")]
+    assert scad and all(a["inizio"] == docs[a["doc"]]["scadenza"] and a["titolo"].startswith("Scadenza") for a in scad)
     assert any(v["titolo"] == "Poste" for v in c.get("/api/cassaforte").json())
     bolli = c.get("/api/documenti?raccolta=bollo").json()
     assert bolli and bolli[0]["scadenza"] == "2026-12-10"

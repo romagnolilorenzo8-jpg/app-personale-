@@ -853,6 +853,7 @@ async def importa(request: Request, s: str = Depends(sessione)):
         for cid in cart:
             id_cartella(cid)
         n_doc = 0
+        mappa_doc: dict = {}   # numero del documento sull'iPhone -> numero sul server
         for d in m["documenti"]:
             try:
                 dati = z.read(d["file"])
@@ -860,16 +861,21 @@ async def importa(request: Request, s: str = Depends(sessione)):
                 continue
             nid = _salva(con, d["nome"], [dati], d.get("mime"), id_cartella(d.get("cartella")), d.get("note") or "", "iphone")
             con.execute("UPDATE documenti SET scadenza=?, creato=? WHERE id=?", (d.get("scadenza"), d.get("creato"), nid))
+            if d.get("id") is not None:
+                mappa_doc[d["id"]] = nid
             n_doc += 1
         n_app = 0
         for a in m["appuntamenti"]:
             if con.execute("SELECT 1 FROM appuntamenti WHERE uid=?", (a.get("uid"),)).fetchone():
                 continue
-            con.execute("INSERT INTO appuntamenti (uid, titolo, inizio, fine, tutto_il_giorno, luogo, note, categoria, icona, creato) "
-                        "VALUES (?,?,?,?,?,?,?,?,?,?)", (a.get("uid") or f"{uuid.uuid4()}@scrigno", a["titolo"], a["inizio"], a["fine"],
-                                                       int(bool(a.get("tutto_il_giorno"))), a.get("luogo") or "", a.get("note") or "",
-                                                       a.get("categoria") or "altro", a.get("icona") or "📅", a.get("creato")))
+            con.execute("INSERT INTO appuntamenti (uid, titolo, inizio, fine, tutto_il_giorno, luogo, note, categoria, icona, creato, completato, doc) "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (a.get("uid") or f"{uuid.uuid4()}@scrigno", a["titolo"], a["inizio"], a["fine"],
+                                                           int(bool(a.get("tutto_il_giorno"))), a.get("luogo") or "", a.get("note") or "",
+                                                           a.get("categoria") or "altro", a.get("icona") or "📅", a.get("creato"),
+                                                           int(bool(a.get("completato"))), mappa_doc.get(a.get("doc"))))
             n_app += 1
+        for nid in mappa_doc.values():
+            _sincronizza_scadenza(con, nid)
         n_diario = 0
         for x in m.get("diario") or []:
             con.execute("INSERT INTO diario (tipo, titolo, autore, data, voto, commento, stato, giorno, mese, anno, creato, extra) "
@@ -882,7 +888,8 @@ async def importa(request: Request, s: str = Depends(sessione)):
         if m.get("carte") and not imp_get(con, "carte"):
             imp_set(con, "carte", json.dumps(_pulisci_carte(m["carte"])))
         if m.get("pagamenti") and not imp_get(con, "pagamenti"):
-            imp_set(con, "pagamenti", json.dumps(_pulisci_pagamenti(m["pagamenti"])))
+            pag = [{**x, "cartella": id_cartella(x.get("cartella")), "doc": mappa_doc.get(x.get("doc"))} for x in m["pagamenti"] if isinstance(x, dict)]
+            imp_set(con, "pagamenti", json.dumps(_pulisci_pagamenti(pag)))
         if voci_chiare:
             f = Fernet(_chiavi_vault[s])
             ora = datetime.now(TZ).isoformat(timespec="seconds")
