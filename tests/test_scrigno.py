@@ -169,3 +169,64 @@ def test_scadenze_nel_calendario_e_completati():
     assert len(legati()) == 1
     c.delete(f"/api/documenti/{did}")
     assert legati() == []
+
+
+def test_biglietti_solo_nell_appuntamento():
+    """Gli allegati di un appuntamento (es. biglietti) non finiscono tra i documenti e spariscono con l'appuntamento."""
+    c = TestClient(app)
+    assert c.post("/api/accedi", json={"password": "segreta2"}).status_code == 200
+    a = c.post("/api/appuntamenti", json={"titolo": "Concerto", "inizio": "2027-06-20T21:00", "fine": "2027-06-20T23:30"}).json()
+    prima = c.get("/api/cartelle").json()["da_smistare"]
+    r = c.post("/api/documenti", files=[("file", ("biglietto concerto.pdf", b"%PDF", "application/pdf")),
+                                        ("file", ("posto.jpg", b"\xff\xd8\xff", "image/jpeg"))],
+               data={"appuntamento": str(a["id"]), "cartella": "1", "scadenza": "2027-06-20"}).json()
+    ids = r["ids"]
+    assert len(ids) == 2
+    allegati = c.get(f"/api/documenti?app={a['id']}").json()
+    assert [d["id"] for d in allegati] == ids and all(d["cartella"] is None for d in allegati)
+    # non sono nei documenti, né in Da smistare, né nella ricerca, né nelle scadenze
+    assert not {d["id"] for d in c.get("/api/documenti").json()} & set(ids)
+    assert not c.get("/api/documenti?da_smistare=true&cerca=biglietto").json()
+    assert not c.get("/api/documenti?cerca=concerto").json()
+    assert c.get("/api/cartelle").json()["da_smistare"] == prima
+    assert not [s for s in c.get("/api/scadenze").json() if s["id"] in ids]
+    app_l = [x for x in c.get("/api/appuntamenti?tutti=true").json() if x["id"] == a["id"]]
+    assert app_l[0]["allegati"] == 2 and not [x for x in c.get("/api/appuntamenti?tutti=true").json() if x.get("doc") in ids]
+    assert c.get(f"/api/documenti/{ids[0]}/file").content == b"%PDF"
+    # modificare l'appuntamento non tocca gli allegati
+    c.put(f"/api/appuntamenti/{a['id']}", json={**app_l[0], "titolo": "Concerto Vasco"})
+    assert len(c.get(f"/api/documenti?app={a['id']}").json()) == 2
+    c.delete(f"/api/documenti/{ids[1]}")
+    assert len(c.get(f"/api/documenti?app={a['id']}").json()) == 1
+    # eliminando l'appuntamento se ne vanno anche i biglietti
+    c.delete(f"/api/appuntamenti/{a['id']}")
+    assert c.get(f"/api/documenti/{ids[0]}/file").status_code == 404
+    # appuntamento inesistente
+    assert c.post("/api/documenti", files={"file": ("x.pdf", b"%PDF", "application/pdf")}, data={"appuntamento": "999999"}).status_code == 404
+
+
+def test_import_biglietti_iphone():
+    """Un backup dell'iPhone con un biglietto allegato: sul server resta legato all'appuntamento giusto."""
+    import io
+    import json
+    import uuid
+    import zipfile
+    c = TestClient(app)
+    assert c.post("/api/accedi", json={"password": "segreta2"}).status_code == 200
+    uid = f"{uuid.uuid4()}@scrigno"
+    man = {"formato": "scrigno-backup", "versione": 1, "cartelle": [],
+           "documenti": [{"id": 7, "nome": "biglietto treno.pdf", "mime": "application/pdf", "cartella": None, "app": 3,
+                          "creato": "2026-12-01T10:00:00", "file": "file/7-biglietto.pdf"}],
+           "appuntamenti": [{"id": 3, "uid": uid, "titolo": "Treno per Roma", "inizio": "2027-01-15T08:00", "fine": "2027-01-15T11:00"}],
+           "diario": []}
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("scrigno.json", json.dumps(man))
+        z.writestr("file/7-biglietto.pdf", b"%PDF-treno")
+    r = c.post("/api/importa", files={"file": ("b.zip", buf.getvalue(), "application/zip")})
+    assert r.status_code == 200, r.text
+    a = [x for x in c.get("/api/appuntamenti?tutti=true").json() if x["uid"] == uid][0]
+    assert a["allegati"] == 1
+    d = c.get(f"/api/documenti?app={a['id']}").json()[0]
+    assert d["nome"] == "biglietto treno.pdf" and c.get(f"/api/documenti/{d['id']}/file").content == b"%PDF-treno"
+    assert not c.get("/api/documenti?cerca=treno").json()

@@ -23,7 +23,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -154,6 +154,10 @@ def init_db():
             con.execute("ALTER TABLE appuntamenti ADD COLUMN completato INTEGER DEFAULT 0")
         if "doc" not in col_app:
             con.execute("ALTER TABLE appuntamenti ADD COLUMN doc INTEGER")
+        col_doc = {r["name"] for r in con.execute("PRAGMA table_info(documenti)")}
+        if "app" not in col_doc:
+            # biglietti/allegati che stanno solo dentro un appuntamento (non nell'archivio)
+            con.execute("ALTER TABLE documenti ADD COLUMN app INTEGER")
         if not imp_get(con, "token_api"):
             imp_set(con, "token_api", secrets.token_urlsafe(24))
             imp_set(con, "token_calendario", secrets.token_urlsafe(24))
@@ -468,7 +472,7 @@ def cartelle(_=Depends(autorizzato)):
         for r in righe:
             r["note"] = json.loads(r.get("note") or "[]")
         conteggi = {r["cartella"]: r["n"] for r in
-                    con.execute("SELECT cartella, COUNT(*) n FROM documenti GROUP BY cartella")}
+                    con.execute("SELECT cartella, COUNT(*) n FROM documenti WHERE app IS NULL GROUP BY cartella")}
     figli: dict = {}
     for r in righe:
         figli.setdefault(r["padre"], []).append(r["id"])
@@ -555,9 +559,13 @@ def _doc(r) -> dict:
 
 @app.get("/api/documenti")
 def documenti(cartella: int | None = None, da_smistare: bool = False, cerca: str = "",
-              raccolta: str = "", recenti: bool = False, _=Depends(autorizzato)):
+              raccolta: str = "", recenti: bool = False, app_: int | None = Query(None, alias="app"),
+              _=Depends(autorizzato)):
     sql, args = "SELECT d.*, c.nome AS nome_cartella FROM documenti d LEFT JOIN cartelle c ON c.id=d.cartella", []
-    where = []
+    if app_ is not None:
+        with db() as con:
+            return [_doc(r) for r in con.execute(sql + " WHERE d.app=? ORDER BY d.creato, d.id", (app_,))]
+    where = ["d.app IS NULL"]
     with db() as con:
         if da_smistare:
             where.append("d.cartella IS NULL")
@@ -649,13 +657,20 @@ async def carica(request: Request, who=Depends(autorizzato)):
         scadenza = str(form.get("scadenza") or "").strip() or None
         if scadenza:
             date.fromisoformat(scadenza)
+        app_id = str(form.get("appuntamento") or "").strip()
+        app_id = int(app_id) if app_id.isdigit() else None
+        if app_id is not None:
+            cartella, scadenza = None, None
+            with db() as con:
+                if not con.execute("SELECT 1 FROM appuntamenti WHERE id=?", (app_id,)).fetchone():
+                    raise HTTPException(404, "Appuntamento non trovato")
         nome_scelto = str(form.get("nome") or "").strip()
         with db() as con:
             testi = []
             for k, v in form.multi_items():
                 if hasattr(v, "filename") and hasattr(v, "file"):
                     nuovi.append(_salva(con, v.filename or "", _blocchi(v), v.content_type, cartella, note, origine))
-                elif k not in ("cartella", "note", "titolo") and str(v).strip():
+                elif k not in ("cartella", "note", "titolo", "appuntamento", "scadenza", "nome") and str(v).strip():
                     testi.append(str(v).strip())
             # Condivisione di testo o link (es. da Safari o Note): salvati come nota
             if not nuovi and testi:
@@ -684,6 +699,8 @@ async def carica(request: Request, who=Depends(autorizzato)):
         raise HTTPException(400, "Nessun file ricevuto")
     if ctype.startswith(("multipart/form-data", "application/x-www-form-urlencoded")):
         with db() as con:
+            if app_id is not None:
+                con.execute(f"UPDATE documenti SET app=? WHERE id IN ({','.join('?' * len(nuovi))})", [app_id, *nuovi])
             if scadenza:
                 con.execute(f"UPDATE documenti SET scadenza=? WHERE id IN ({','.join('?' * len(nuovi))})", [scadenza, *nuovi])
                 for did in nuovi:
@@ -715,7 +732,7 @@ def modifica_doc(did: int, body: DocMod, _=Depends(sessione)):
         if body.nome and body.nome.strip():
             con.execute("UPDATE documenti SET nome=? WHERE id=?", (_nome_sicuro(body.nome), did))
         if body.sposta:
-            con.execute("UPDATE documenti SET cartella=? WHERE id=?", (body.cartella, did))
+            con.execute("UPDATE documenti SET cartella=?, app=NULL WHERE id=?", (body.cartella, did))
         if body.note is not None:
             con.execute("UPDATE documenti SET note=? WHERE id=?", (body.note, did))
         if body.togli_scadenza:
@@ -854,26 +871,37 @@ async def importa(request: Request, s: str = Depends(sessione)):
             id_cartella(cid)
         n_doc = 0
         mappa_doc: dict = {}   # numero del documento sull'iPhone -> numero sul server
+        allegati: dict = {}    # documento sul server -> appuntamento sull'iPhone a cui è allegato
+        mappa_app: dict = {}   # appuntamento sull'iPhone -> appuntamento sul server
         for d in m["documenti"]:
             try:
                 dati = z.read(d["file"])
             except KeyError:
                 continue
-            nid = _salva(con, d["nome"], [dati], d.get("mime"), id_cartella(d.get("cartella")), d.get("note") or "", "iphone")
-            con.execute("UPDATE documenti SET scadenza=?, creato=? WHERE id=?", (d.get("scadenza"), d.get("creato"), nid))
+            allegato = d.get("app") is not None
+            nid = _salva(con, d["nome"], [dati], d.get("mime"), None if allegato else id_cartella(d.get("cartella")), d.get("note") or "", "iphone")
+            con.execute("UPDATE documenti SET scadenza=?, creato=? WHERE id=?", (None if allegato else d.get("scadenza"), d.get("creato"), nid))
+            if allegato:
+                allegati[nid] = d["app"]
             if d.get("id") is not None:
                 mappa_doc[d["id"]] = nid
             n_doc += 1
         n_app = 0
         for a in m["appuntamenti"]:
-            if con.execute("SELECT 1 FROM appuntamenti WHERE uid=?", (a.get("uid"),)).fetchone():
+            esiste = con.execute("SELECT id FROM appuntamenti WHERE uid=?", (a.get("uid"),)).fetchone()
+            if esiste:
+                mappa_app[a.get("id")] = esiste["id"]
                 continue
-            con.execute("INSERT INTO appuntamenti (uid, titolo, inizio, fine, tutto_il_giorno, luogo, note, categoria, icona, creato, completato, doc) "
+            cur = con.execute("INSERT INTO appuntamenti (uid, titolo, inizio, fine, tutto_il_giorno, luogo, note, categoria, icona, creato, completato, doc) "
                         "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (a.get("uid") or f"{uuid.uuid4()}@scrigno", a["titolo"], a["inizio"], a["fine"],
                                                            int(bool(a.get("tutto_il_giorno"))), a.get("luogo") or "", a.get("note") or "",
                                                            a.get("categoria") or "altro", a.get("icona") or "📅", a.get("creato"),
                                                            int(bool(a.get("completato"))), mappa_doc.get(a.get("doc"))))
+            mappa_app[a.get("id")] = cur.lastrowid
             n_app += 1
+        for nid, vecchio in allegati.items():
+            if vecchio in mappa_app:
+                con.execute("UPDATE documenti SET app=? WHERE id=?", (mappa_app[vecchio], nid))
         for nid in mappa_doc.values():
             _sincronizza_scadenza(con, nid)
         n_diario = 0
@@ -904,7 +932,7 @@ async def importa(request: Request, s: str = Depends(sessione)):
 def scadenze(_=Depends(autorizzato)):
     with db() as con:
         righe = con.execute("SELECT d.*, c.nome AS nome_cartella FROM documenti d LEFT JOIN cartelle c "
-                            "ON c.id=d.cartella WHERE d.scadenza IS NOT NULL ORDER BY d.scadenza").fetchall()
+                            "ON c.id=d.cartella WHERE d.scadenza IS NOT NULL AND d.app IS NULL ORDER BY d.scadenza").fetchall()
         out = []
         for r in righe:
             d = _doc(r)
@@ -1001,6 +1029,9 @@ def _norm_app(a: Appuntamento) -> Appuntamento:
     return a
 
 
+_COL_APP = "a.*, (SELECT COUNT(*) FROM documenti d WHERE d.app=a.id) AS allegati"
+
+
 def _app_dict(r) -> dict:
     d = dict(r)
     d["tutto_il_giorno"] = bool(d["tutto_il_giorno"])
@@ -1018,17 +1049,17 @@ def appuntamenti(tutti: bool = False, _=Depends(autorizzato)):
     oggi = datetime.now(TZ).date().isoformat()
     with db() as con:
         if tutti:
-            q = con.execute("SELECT * FROM appuntamenti ORDER BY inizio")
+            q = con.execute(f"SELECT {_COL_APP} FROM appuntamenti a ORDER BY inizio")
         else:
-            q = con.execute("SELECT * FROM appuntamenti WHERE substr(fine,1,10) >= ? ORDER BY inizio", (oggi,))
+            q = con.execute(f"SELECT {_COL_APP} FROM appuntamenti a WHERE substr(fine,1,10) >= ? ORDER BY inizio", (oggi,))
         return [_app_dict(r) for r in q]
 
 
 def _sincronizza_scadenza(con, did: int):
     """Un documento con scadenza ha il suo appuntamento "Scadenza …" (tutto il giorno) nel calendario."""
-    d = con.execute("SELECT nome, scadenza FROM documenti WHERE id=?", (did,)).fetchone()
+    d = con.execute("SELECT nome, scadenza, app FROM documenti WHERE id=?", (did,)).fetchone()
     legati = con.execute("SELECT id, inizio, completato FROM appuntamenti WHERE doc=? ORDER BY id", (did,)).fetchall()
-    if not d or not d["scadenza"]:
+    if not d or not d["scadenza"] or d["app"] is not None:
         con.execute("DELETE FROM appuntamenti WHERE doc=?", (did,))
         return
     titolo = "Scadenza " + re.sub(r"\.[a-z0-9]{1,5}$", "", d["nome"] or "documento", flags=re.I)
@@ -1113,6 +1144,11 @@ def modifica_appuntamento(aid: int, a: Appuntamento, _=Depends(sessione)):
 def elimina_appuntamento(aid: int, _=Depends(sessione)):
     with db() as con:
         con.execute("DELETE FROM appuntamenti WHERE id=?", (aid,))
+        allegati = con.execute("SELECT file FROM documenti WHERE app=?", (aid,)).fetchall()
+        con.execute("DELETE FROM documenti WHERE app=?", (aid,))
+    for r in allegati:   # i biglietti esistono solo dentro l'appuntamento
+        (FILES / r["file"]).unlink(missing_ok=True)
+        (MINI / (Path(r["file"]).stem + ".jpg")).unlink(missing_ok=True)
     return {"ok": True}
 
 

@@ -204,7 +204,7 @@
   const titoloScadenza = (nome) => "Scadenza " + String(nome || "documento").replace(/\.[a-z0-9]{1,5}$/i, "");
   async function sincronizzaScadenza(docId) {
     const d = await leggi("documenti", docId), legati = (await tutti("appuntamenti")).filter((a) => a.doc === docId);
-    if (!d || !d.scadenza) { for (const a of legati) await togli("appuntamenti", a.id); return; }
+    if (!d || !d.scadenza || d.app != null) { for (const a of legati) await togli("appuntamenti", a.id); return; }
     const dati = { titolo: titoloScadenza(d.nome), inizio: d.scadenza, fine: d.scadenza, tutto_il_giorno: true, categoria: "scadenza", icona: "⏰", doc: docId };
     if (legati.length) { const a = legati[0]; await scrivi("appuntamenti", { ...a, ...dati, completato: a.inizio === d.scadenza ? !!a.completato : false }); for (const x of legati.slice(1)) await togli("appuntamenti", x.id); }
     else await aggiungi("appuntamenti", { ...normalizza({ ...dati, luogo: "", note: "Documento in LifeApp" }), uid: `scadenza-${docId}-${Date.now()}@scrigno`, creato: adesso() });
@@ -242,7 +242,9 @@
   }
   async function blobDoc(id) { const b = await leggi("blob", id); return b && b.blob; }
 
-  async function carica(files, { cartella = null, scadenza = null, nome = null } = {}) {
+  /* Documenti dell'archivio: esclusi i biglietti/allegati che stanno solo dentro un appuntamento */
+  const docsArchivio = async () => (await tutti("documenti")).filter((d) => d.app == null);
+  async function carica(files, { cartella = null, scadenza = null, nome = null, app = null } = {}) {
     try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* facoltativo */ }
     const ids = [];
     for (const f of files) {
@@ -251,10 +253,11 @@
       const est = (f.name || "").match(/\.[a-z0-9]{1,5}$/i);
       if (est && !/\.[a-z0-9]{1,5}$/i.test(n)) n += est[0];
       const id = await aggiungi("documenti", { cartella, nome: n, mime: f.type || "application/octet-stream", dimensione: f.size,
-        note: "", scadenza: scadenza || null, creato: adesso(), origine: "app" });
+        note: "", scadenza: app != null ? null : (scadenza || null), creato: adesso(), origine: "app", app: app != null ? +app : null,
+        ...(app != null ? { cartella: null } : {}) });
       await scrivi("blob", { id, blob: new Blob([dati], { type: f.type || "application/octet-stream" }) });
       ids.push(id);
-      if (scadenza) await sincronizzaScadenza(id);
+      if (scadenza && app == null) await sincronizzaScadenza(id);
     }
     return { ok: true, ids };
   }
@@ -295,7 +298,7 @@
 
   /* ------------------------------------------------------------ appuntamenti */
   function normalizza(a) {
-    a = { titolo: "", luogo: "", note: "", categoria: "altro", icona: "📅", ...a };
+    a = { titolo: "", luogo: "", note: "", categoria: "altro", icona: "📅", ...a }; delete a.allegati;
     if (!a.titolo.trim()) throw errore(400, "Titolo obbligatorio");
     if (!/^\d{4}-\d{2}-\d{2}/.test(a.inizio || "")) throw errore(400, "Data non valida");
     if (a.tutto_il_giorno || a.inizio.length === 10) {
@@ -535,7 +538,7 @@
     // ---- cartelle
     if (path === "/api/cartelle" && M === "GET") {
       const cart = (await tutti("cartelle")).sort((a, b) => (a.ordine - b.ordine) || a.nome.localeCompare(b.nome));
-      const docs = await tutti("documenti"), conta = {};
+      const docs = await docsArchivio(), conta = {};
       docs.forEach((d) => (conta[d.cartella ?? "null"] = (conta[d.cartella ?? "null"] || 0) + 1));
       const figli = {}; cart.forEach((c) => (figli[c.padre ?? "root"] ||= []).push(c.id));
       const tot = (id) => (conta[id] || 0) + (figli[id] || []).reduce((s, f) => s + tot(f), 0);
@@ -577,7 +580,11 @@
     // ---- documenti
     if (path === "/api/documenti" && M === "GET") {
       const cart = await tutti("cartelle"), nomi = Object.fromEntries(cart.map((c) => [c.id, c.nome]));
-      let docs = await tutti("documenti");
+      if (q.get("app")) {
+        const l = (await tutti("documenti")).filter((d) => d.app === +q.get("app")).sort((a, b) => a.creato.localeCompare(b.creato));
+        return Promise.all(l.map((d) => conUrl({ ...d, nome_cartella: null })));
+      }
+      let docs = await docsArchivio();
       if (q.get("da_smistare") === "true") docs = docs.filter((d) => d.cartella == null);
       else if (q.get("cartella")) docs = docs.filter((d) => d.cartella === +q.get("cartella"));
       const cerca = (q.get("cerca") || "").toLowerCase();
@@ -597,7 +604,7 @@
       if (!d) throw errore(404, "Documento non trovato");
       if (M === "PATCH") {
         if (B.nome && B.nome.trim()) d.nome = B.nome.trim();
-        if (B.sposta) d.cartella = B.cartella ?? null;
+        if (B.sposta) { d.cartella = B.cartella ?? null; d.app = null; }
         if (B.note != null) d.note = B.note;
         if (B.togli_scadenza) d.scadenza = null; else if (B.scadenza) d.scadenza = B.scadenza;
         await scrivi("documenti", d);
@@ -613,7 +620,7 @@
     if (path === "/api/scadenze") {
       const cart = await tutti("cartelle"), byId = Object.fromEntries(cart.map((c) => [c.id, c]));
       const perc = (id) => { const p = []; while (id != null && byId[id]) { p.unshift(byId[id].nome); id = byId[id].padre; } return p.join(" › "); };
-      const docs = (await tutti("documenti")).filter((d) => d.scadenza).sort((a, b) => a.scadenza.localeCompare(b.scadenza));
+      const docs = (await docsArchivio()).filter((d) => d.scadenza).sort((a, b) => a.scadenza.localeCompare(b.scadenza));
       return Promise.all(docs.map((d) => conUrl({ ...d, nome_cartella: byId[d.cartella]?.nome || null, percorso: perc(d.cartella) })));
     }
 
@@ -653,7 +660,8 @@
     if (path === "/api/appuntamenti" && M === "GET") {
       let l = (await tutti("appuntamenti")).sort((a, b) => a.inizio.localeCompare(b.inizio));
       if (q.get("tutti") !== "true") l = l.filter((a) => a.fine.slice(0, 10) >= oggi());
-      return l;
+      const n = {}; for (const d of await tutti("documenti")) if (d.app != null) n[d.app] = (n[d.app] || 0) + 1;
+      return l.map((a) => ({ ...a, allegati: n[a.id] || 0 }));
     }
     if (path === "/api/appuntamenti" && M === "POST") {
       const a = normalizza({ ...B }); delete a.id;
@@ -664,7 +672,15 @@
       const vecchio = await leggi("appuntamenti", +m[1]);
       if (!vecchio) throw errore(404, "Appuntamento non trovato");
       if (M === "PUT") { await scrivi("appuntamenti", { ...vecchio, ...normalizza({ ...B }), id: vecchio.id, uid: vecchio.uid }); return { ok: true }; }
-      if (M === "DELETE") { await togli("appuntamenti", vecchio.id); return { ok: true }; }
+      if (M === "DELETE") {
+        await togli("appuntamenti", vecchio.id);
+        // i biglietti allegati esistono solo dentro l'appuntamento: se ne va lui, se ne vanno loro
+        for (const d of (await tutti("documenti")).filter((x) => x.app === vecchio.id)) {
+          await togli("documenti", d.id); await togli("blob", d.id);
+          if (urlCache.has(d.id)) { URL.revokeObjectURL(urlCache.get(d.id)); urlCache.delete(d.id); }
+        }
+        return { ok: true };
+      }
     }
 
     // ---- diario: film, libri, serie, compleanni
@@ -707,7 +723,7 @@
       let persistente = false;
       try { persistente = await navigator.storage.persisted(); } catch (e) { /* non disponibile */ }
       return { locale: true, uso, quota, persistente, ultimo_backup: await kv.get("ultimo_backup") || null, diario: (await tutti("diario")).length,
-        documenti: (await tutti("documenti")).length };
+        documenti: (await docsArchivio()).length };
     }
     throw errore(404, "Funzione non disponibile senza server");
   }
