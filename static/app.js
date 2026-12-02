@@ -558,7 +558,7 @@ function htmlProssimiColore(lista) {   // ogni appuntamento con il colore della 
     const d = new Date(x.data + "T00:00"), g = giorniA(x.data);
     const quando = g < 0 ? "In corso" : g === 0 ? "Oggi" : g === 1 ? "Domani" : `Tra ${g} giorni`;
     return `<button type="button" class="pr-app" data-pc="${i}" style="--c:${x.col}"><span class="pr-data"><small>${MESI[d.getMonth()]}</small><b>${d.getDate()}</b></span>
-      <span class="pr-corpo"><b>${esc(x.ico)} ${esc(x.titolo)}</b><span><i class="pr-cat">${esc(x.etichetta)}</i>${GIORNI[d.getDay()]}${x.ora ? " · " + x.ora : ""}</span></span>
+      <span class="pr-corpo"><b>${esc(x.ico)} ${esc(x.titolo)}${x.rif && x.rif.allegati ? ` <i class="clip">📎${x.rif.allegati}</i>` : ""}</b><span><i class="pr-cat">${esc(x.etichetta)}</i>${GIORNI[d.getDay()]}${x.ora ? " · " + x.ora : ""}</span></span>
       <span class="pr-quando ${g <= 1 ? "vicino" : ""}">${quando}</span></button>`;
   }).join("")}</div>`;
 }
@@ -1040,10 +1040,11 @@ function collegaPagamenti(el, lista, ric, catPre) {
 }
 
 /* carico un file nella cartella giusta e ne restituisco l'identificativo */
-async function caricaUnFile(file, cartella) {
+async function caricaUnFile(file, cartella, app = null) {
   svuotaMemoria();
-  if (LOC) return (await window.LOCALE.carica([file], { cartella })).ids[0];
+  if (LOC) return (await window.LOCALE.carica([file], { cartella, app })).ids[0];
   const fd = new FormData(); fd.append("file", file, file.name); if (cartella != null) fd.append("cartella", cartella);
+  if (app != null) fd.append("appuntamento", app);
   const r = await fetch("/api/documenti", { method: "POST", body: fd, credentials: "same-origin" });
   if (!r.ok) throw new Error("Caricamento non riuscito");
   svuotaMemoria(); return (await r.json()).ids[0];
@@ -1169,7 +1170,7 @@ async function vistaAgenda() {
   const rigaApp = (a) => {
     const gr = GRUPPI_APP[gruppoDi(a.categoria)];
     return `<div class="cg-app ${a.completato ? "fatto" : ""}" data-app="${a.id}" style="--c:${gr.col}"><button type="button" class="cg-spunta" data-fatto="${a.id}" aria-label="${a.completato ? "Segna come da fare" : "Segna come completato"}">${a.completato ? "✓" : ""}</button><div class="cg-ora">${a.tutto_il_giorno ? "tutto il giorno" : `${oraDa(a.inizio)}<small>${oraDa(a.fine)}</small>`}</div>
-      <div class="cg-corpo"><b>${esc(a.icona || gr.ico)} ${esc(a.titolo)}</b><span>${gr.nome}${a.luogo ? " · 📍 " + esc(a.luogo) : ""}</span></div><span class="dx">›</span></div>`;
+      <div class="cg-corpo"><b>${esc(a.icona || gr.ico)} ${esc(a.titolo)}${a.allegati ? ` <i class="clip">📎${a.allegati}</i>` : ""}</b><span>${gr.nome}${a.luogo ? " · 📍 " + esc(a.luogo) : ""}</span></div><span class="dx">›</span></div>`;
   };
   const disegnaGiorno = () => {
     const g = cal.giorno, l = (mappa[g] || []).slice().sort((a, b) => a.inizio.localeCompare(b.inizio)), d = new Date(g + "T00:00"), rel = giorniA(g);
@@ -1241,6 +1242,10 @@ function schedaAppuntamento(a = {}, dopo) {
     <details class="ap-altro" ${a.luogo || a.note ? "open" : ""}><summary>📍 Luogo e note</summary>
       <label class="campo"><span>Dove</span><input type="text" id="ap-luogo" value="${esc(a.luogo || "")}" placeholder="Es. Studio dentistico, via Roma 12"></label>
       <label class="campo"><span>Note</span><input type="text" id="ap-note" value="${esc(a.note || "")}" placeholder="Es. portare le analisi"></label></details>
+    <div class="ap-allegati-box"><div class="ap-et">🎟️ Biglietti e allegati</div>
+      <div class="ap-allegati" id="ap-all"></div>
+      <button type="button" class="ap-agg-all" id="ap-agg-all">＋ Aggiungi biglietto, foto o PDF</button>
+      <div class="small muted ap-all-nota">Restano solo qui, nell'appuntamento: non finiscono tra i documenti.</div></div>
     ${nuovo ? "" : `<button type="button" class="chip ap-fatto ${a.completato ? "on" : ""}" id="ap-fatto">${a.completato ? "✓ Completato" : "Segna come completato"}</button>`}
     <button class="btn block" id="ap-salva">${nuovo ? "Salva" + (comandoCalPronto() ? " e aggiungi al Calendario" : "") : "Salva modifiche"}</button>
     ${nuovo ? "" : `<div class="azioni"><button class="btn sec" id="ap-cal">📲 Al Calendario</button><button class="btn danger" id="ap-del">🗑️ Elimina</button></div>`}`);
@@ -1286,6 +1291,35 @@ function schedaAppuntamento(a = {}, dopo) {
       disegnaGiorni(); riepilogo();
     }, 350);
   });
+  // biglietti e allegati: solo dentro l'appuntamento. Se è nuovo, li carico dopo il salvataggio.
+  let allegati = [], inAttesa = [];
+  const disegnaAllegati = () => {
+    const voce = (ico, nome, attr, img) => `<div class="ap-all" ${attr}><span class="ap-all-ico">${img ? `<img src="${img}" alt="">` : ico}</span><span class="ap-all-nome">${esc(nome)}</span><button type="button" class="ap-all-x" aria-label="Togli">✕</button></div>`;
+    q("#ap-all").innerHTML = allegati.map((d) => voce(iconaFile(d), d.nome, `data-doc="${d.id}"`, (d.mime || "").startsWith("image/") ? urlMini(d) : ""))
+      .concat(inAttesa.map((f, i) => voce(f.type.startsWith("image/") ? "🖼️" : f.type.includes("pdf") ? "📄" : "📎", f.name, `data-attesa="${i}"`, f.type.startsWith("image/") ? (f._u ||= URL.createObjectURL(f)) : ""))).join("");
+  };
+  const caricaAllegati = async () => { if (!nuovo) { allegati = await api(`/api/documenti?app=${a.id}`, { fresco: true }); disegnaAllegati(); } };
+  q("#ap-agg-all").onclick = () => {
+    const inp = document.createElement("input"); inp.type = "file"; inp.multiple = true; inp.accept = "image/*,application/pdf,.pkpass,.pdf";
+    inp.onchange = async () => {
+      const files = [...inp.files]; if (!files.length) return;
+      if (nuovo) { inAttesa.push(...files); disegnaAllegati(); return; }
+      try { for (const f of files) await caricaUnFile(f, null, a.id); toast(files.length > 1 ? `🎟️ ${files.length} allegati aggiunti` : "🎟️ Allegato aggiunto"); await caricaAllegati(); }
+      catch (err) { toast("⚠️ " + err.message); }
+    };
+    inp.click();
+  };
+  q("#ap-all").onclick = async (e) => {
+    const r = e.target.closest(".ap-all"); if (!r) return;
+    if (e.target.closest(".ap-all-x")) {
+      if (r.dataset.attesa != null) { inAttesa.splice(+r.dataset.attesa, 1); disegnaAllegati(); return; }
+      const d = allegati.find((x) => x.id === +r.dataset.doc);
+      if (!(await conferma(`Togliere “${d.nome}”?`, "Togli"))) return;
+      await api(`/api/documenti/${d.id}`, { method: "DELETE" }); await caricaAllegati(); return;
+    }
+    if (r.dataset.doc) visore(allegati.find((x) => x.id === +r.dataset.doc));
+    else { const f = inAttesa[+r.dataset.attesa]; visore({ nome: f.name, mime: f.type, _url: URL.createObjectURL(f), id: 0 }); }
+  };
   const leggi = () => {
     const g = q("#ap-data").value, da = q("#ap-da").value, al = q("#ap-al").value;
     const stesso = a.categoria && gruppoDi(a.categoria) === gr;
@@ -1300,6 +1334,7 @@ function schedaAppuntamento(a = {}, dopo) {
     if (!tutto && minutiDi(q("#ap-al").value) <= minutiDi(q("#ap-da").value)) { toast("L'orario di fine deve essere dopo l'inizio"); return; }
     try {
       const x = await api(nuovo ? "/api/appuntamenti" : `/api/appuntamenti/${a.id}`, { method: nuovo ? "POST" : "PUT", json: dati });
+      if (nuovo && inAttesa.length) for (const f of inAttesa) await caricaUnFile(f, null, x.id);
       memo.set("ultima-cat-app", gr); cal.giorno = dati.inizio.slice(0, 10); cal.mese = cal.giorno.slice(0, 7);
       v.remove();
       if (nuovo) dopoSalvataggio(x, dopo); else { toast("✅ Salvato"); if (dopo) dopo(); }
@@ -1308,10 +1343,10 @@ function schedaAppuntamento(a = {}, dopo) {
   q("#ap-cal") && (q("#ap-cal").onclick = () => { v.remove(); aggiungiAlCalendario(leggi()); });
   q("#ap-fatto") && (q("#ap-fatto").onclick = () => { completato = !completato; q("#ap-fatto").classList.toggle("on", completato); q("#ap-fatto").textContent = completato ? "✓ Completato" : "Segna come completato"; });
   q("#ap-del") && (q("#ap-del").onclick = async () => {
-    if (!(await conferma(`Eliminare “${a.titolo}”?`))) return;
+    if (!(await conferma(`Eliminare “${a.titolo}”?`, "Elimina", allegati.length ? `Verranno eliminati anche ${allegati.length === 1 ? "il biglietto allegato" : `i ${allegati.length} allegati`}.` : ""))) return;
     await api(`/api/appuntamenti/${a.id}`, { method: "DELETE" }); v.remove(); toast("🗑️ Eliminato"); if (dopo) dopo();
   });
-  disegnaGiorni(); riepilogo();
+  disegnaGiorni(); riepilogo(); caricaAllegati();
   if (nuovo && matchMedia("(pointer:fine)").matches) setTimeout(() => q("#ap-tit").focus(), 80);
 }
 
