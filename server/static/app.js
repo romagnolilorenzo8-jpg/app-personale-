@@ -553,6 +553,7 @@ const vociProssime = (l) => l.map((a) => { const g = GRUPPI_APP[gruppoDi(a.categ
   return { tipo: "app", data: a.inizio.slice(0, 10), ora: a.tutto_il_giorno ? "" : oraDa(a.inizio), titolo: a.titolo, ico: a.icona || g.ico, col: g.col, etichetta: g.nome, rif: a }; });
 
 /* ================================================================== HOME */
+const GIORNI_HOME = 15, MAX_HOME = 5;
 function htmlProssimiColore(lista) {   // ogni appuntamento con il colore della sua categoria
   return `<div class="prossimi">${lista.map((x, i) => {
     const d = new Date(x.data + "T00:00"), g = giorniA(x.data);
@@ -619,11 +620,16 @@ async function vistaHome() {
   // appuntamenti con i filtri
   let visibili = [];
   const disegnaApp = () => {
-    const on = filtriApp(), conte = {};
-    appts.filter((a) => !a.completato).forEach((a) => { const k = gruppoDi(a.categoria); conte[k] = (conte[k] || 0) + 1; });
-    visibili = vociProssime(appts.filter((a) => !a.completato && on.includes(gruppoDi(a.categoria))).slice(0, 8));
+    // in Home solo i prossimi 15 giorni, al massimo 5 impegni (il resto è nel Calendario)
+    const on = filtriApp(), conte = {}, limite = piuGiorni(oggiIso(), GIORNI_HOME);
+    const vicini = appts.filter((a) => !a.completato && a.inizio.slice(0, 10) <= limite);
+    vicini.forEach((a) => { const k = gruppoDi(a.categoria); conte[k] = (conte[k] || 0) + 1; });
+    const scelti = vicini.filter((a) => on.includes(gruppoDi(a.categoria)));
+    visibili = vociProssime(scelti.slice(0, MAX_HOME));
+    const altri = scelti.length - visibili.length;
     $("#h-app").innerHTML = htmlFiltriApp(conte) + (!on.length ? `<div class="card vuoto-mini">Hai spento tutte le categorie: tocca quelle che vuoi vedere.</div>`
-      : visibili.length ? htmlProssimiColore(visibili) : `<button class="card vuoto-mini" id="h-vuoto">✨ Niente in programma${on.length < Object.keys(GRUPPI_APP).length ? " in queste categorie" : ""}. <b>Aggiungi un appuntamento →</b></button>`);
+      : visibili.length ? htmlProssimiColore(visibili) + `<a class="h-tutti" href="#/agenda">${altri > 0 ? `+ ${altri === 1 ? "1 altro" : `altri ${altri}`} nei prossimi ${GIORNI_HOME} giorni · ` : ""}Apri il calendario ›</a>`
+      : `<button class="card vuoto-mini" id="h-vuoto">✨ Niente nei prossimi ${GIORNI_HOME} giorni${on.length < Object.keys(GRUPPI_APP).length ? " in queste categorie" : ""}. <b>Aggiungi un appuntamento →</b></button>`);
   };
   collegaFiltriApp($("#h-app"), disegnaApp);
   $("#h-app").addEventListener("click", (e) => {
