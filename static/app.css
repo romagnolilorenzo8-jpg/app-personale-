@@ -1243,3 +1243,6 @@ button.vuoto-mini { width: 100%; text-align: left; font: inherit; cursor: pointe
   color: var(--accent); background: transparent; border: 1.5px dashed color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .ap-all-nota { margin: 6px 4px 0; }
 i.clip { font-style: normal; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+
+/* --- home: link al calendario sotto i prossimi impegni */
+.h-tutti { display: block; text-align: right; margin: 8px 4px 0; font-size: 13.5px; font-weight: 600; color: var(--accent); }
