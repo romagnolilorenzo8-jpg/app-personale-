@@ -1239,10 +1239,17 @@ def _norm_extra(tipo: str, e: dict | None) -> dict:
             raise HTTPException(400, "Tempo non valido")
         return {"km": km, "secondi": secondi, "passo": round(secondi / km), "luogo": str(e.get("luogo") or "").strip()[:80] or None}
     if tipo == "peso":
-        peso = _numero(e.get("peso"))
-        if not peso or not 20 <= peso <= 400:
+        # peso, girovita (cm) e massa grassa (%): basta uno dei tre
+        peso, vita, grasso = _numero(e.get("peso")), _numero(e.get("vita")), _numero(e.get("grasso"))
+        if peso is not None and not 20 <= peso <= 400:
             raise HTTPException(400, "Peso non valido")
-        return {"peso": peso}
+        if vita is not None and not 40 <= vita <= 250:
+            raise HTTPException(400, "Girovita non valido")
+        if grasso is not None and not 2 <= grasso <= 70:
+            raise HTTPException(400, "Massa grassa non valida")
+        if not (peso or vita or grasso):
+            raise HTTPException(400, "Peso non valido")
+        return {k: v for k, v in (("peso", peso), ("vita", vita), ("grasso", grasso)) if v}
     if tipo in ("film", "libro", "serie"):
         cop = e.get("copertina")
         return {"copertina": cop if isinstance(cop, str) and len(cop) < 400000 else None, "copertina_cercata": bool(e.get("copertina_cercata"))}

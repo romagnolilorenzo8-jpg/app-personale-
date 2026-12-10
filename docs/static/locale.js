@@ -493,9 +493,14 @@
       return { km, secondi, passo: Math.round(secondi / km), luogo: String(e.luogo || "").trim().slice(0, 80) || null };
     }
     if (tipo === "peso") {
-      const peso = numero(e.peso);
-      if (!peso || peso < 20 || peso > 400) throw errore(400, "Peso non valido");
-      return { peso };
+      // peso, girovita (cm) e massa grassa (%): basta uno dei tre
+      const peso = numero(e.peso), vita = numero(e.vita), grasso = numero(e.grasso);
+      if (peso != null && (peso < 20 || peso > 400)) throw errore(400, "Peso non valido");
+      if (vita != null && (vita < 40 || vita > 250)) throw errore(400, "Girovita non valido");
+      if (grasso != null && (grasso < 2 || grasso > 70)) throw errore(400, "Massa grassa non valida");
+      if (!peso && !vita && !grasso) throw errore(400, "Peso non valido");
+      const r = {}; if (peso) r.peso = peso; if (vita) r.vita = vita; if (grasso) r.grasso = grasso;
+      return r;
     }
     if (["film", "libro", "serie"].includes(tipo)) {
       const cop = typeof e.copertina === "string" && e.copertina.length < 400000 ? e.copertina : null;

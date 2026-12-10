@@ -14,14 +14,14 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const MESI = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
 const MESI_L = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
 const GIORNI = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
-const COLORI = ["#5b5bf6", "#e5484d", "#0ea5a4", "#e8a23a", "#8b5cf6", "#2fa66a", "#ec4899", "#3b82f6", "#64748b"];
+const COLORI = ["#1d3557", "#9c4a4a", "#3f6f6a", "#8a7444", "#5c6f91", "#4f7a68", "#7a5c7e", "#2f5d8a", "#7c828c"];
 const GRUPPI_APP = {
-  scadenza: { ico: "⏰", nome: "Scadenze", col: "#f97316", cat: ["scadenza"] },
-  personale: { ico: "🙋", nome: "Personali", col: "#ec4899", cat: ["personale", "casa", "veicoli"] },
-  universita: { ico: "🎓", nome: "Università", col: "#f59e0b", cat: ["universita"] },
-  lavoro: { ico: "💼", nome: "Lavoro", col: "#14b8a6", cat: ["lavoro"] },
-  salute: { ico: "🩺", nome: "Visite", col: "#ef4444", cat: ["salute"] },
-  altro: { ico: "📌", nome: "Altro", col: "#64748b", cat: ["altro"] },
+  scadenza: { ico: "⏰", nome: "Scadenze", col: "#b0643c", cat: ["scadenza"] },
+  personale: { ico: "🙋", nome: "Personali", col: "#5c6f91", cat: ["personale", "casa", "veicoli"] },
+  universita: { ico: "🎓", nome: "Università", col: "#8a7444", cat: ["universita"] },
+  lavoro: { ico: "💼", nome: "Lavoro", col: "#3f6f6a", cat: ["lavoro"] },
+  salute: { ico: "🩺", nome: "Visite", col: "#9c4a4a", cat: ["salute"] },
+  altro: { ico: "📌", nome: "Altro", col: "#7c828c", cat: ["altro"] },
 };
 const gruppoDi = (cat) => Object.keys(GRUPPI_APP).find((k) => GRUPPI_APP[k].cat.includes(cat)) || "altro";
 const COL_CAT = new Proxy({}, { get: (_, c) => GRUPPI_APP[gruppoDi(c)].col });
@@ -33,6 +33,7 @@ const memo = { get: (k) => { try { return localStorage.getItem("scrigno-" + k); 
   set: (k, v) => { try { v == null ? localStorage.removeItem("scrigno-" + k) : localStorage.setItem("scrigno-" + k, v); } catch { /* */ } } };
 
 /* ================================================================== utilità */
+const svg = (id, cls = "ico") => `<svg class="${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 /* Le pagine già viste si aprono subito: le risposte restano valide 20 secondi
    e vengono cancellate a ogni modifica (salvataggio, spostamento, eliminazione…). */
 const memoria = new Map();
@@ -499,7 +500,7 @@ function aggiungiAlCalendario(a) { comandoCalPronto() ? eseguiComandoCal(a) : co
 /* ================================================================== VISTE */
 function bannerInstalla() {
   if (!IOS || STANDALONE || sessionStorage.getItem("no-installa")) return "";
-  return `<div class="avviso install"><div class="av-ico">📲</div>
+  return `<div class="avviso install"><div class="av-ico">${svg("telefono")}</div>
     <div style="flex:1"><b>Installa LifeApp sulla Home</b>
       <div class="small">Tocca <b>Condividi</b> <span class="ios-share">⎙</span> → <b>Aggiungi alla schermata Home</b>.${LOC ? " Poi apri LifeApp sempre dall'icona: lì i documenti restano al sicuro." : ""}</div>
       <button class="link-btn" id="non-ora">Più tardi</button></div></div>`;
@@ -554,65 +555,84 @@ const vociProssime = (l) => l.map((a) => { const g = GRUPPI_APP[gruppoDi(a.categ
 
 /* ================================================================== HOME */
 const GIORNI_HOME = 15, MAX_HOME = 5;
-function htmlProssimiColore(lista) {   // ogni appuntamento con il colore della sua categoria
+function htmlProssimiColore(lista) {   // un filo del colore della categoria, il resto sobrio
   return `<div class="prossimi">${lista.map((x, i) => {
     const d = new Date(x.data + "T00:00"), g = giorniA(x.data);
-    const quando = g < 0 ? "In corso" : g === 0 ? "Oggi" : g === 1 ? "Domani" : `Tra ${g} giorni`;
+    const quando = g < 0 ? "In corso" : g === 0 ? "Oggi" : g === 1 ? "Domani" : `tra ${g} giorni`;
     return `<button type="button" class="pr-app" data-pc="${i}" style="--c:${x.col}"><span class="pr-data"><small>${MESI[d.getMonth()]}</small><b>${d.getDate()}</b></span>
-      <span class="pr-corpo"><b>${esc(x.ico)} ${esc(x.titolo)}${x.rif && x.rif.allegati ? ` <i class="clip">📎${x.rif.allegati}</i>` : ""}</b><span><i class="pr-cat">${esc(x.etichetta)}</i>${GIORNI[d.getDay()]}${x.ora ? " · " + x.ora : ""}</span></span>
+      <span class="pr-corpo"><b>${esc(x.titolo)}${x.rif && x.rif.allegati ? ` <i class="clip">📎${x.rif.allegati}</i>` : ""}</b><span><i class="pr-cat">${esc(x.etichetta)}</i>${GIORNI[d.getDay()]}${x.ora ? " · " + x.ora : ""}</span></span>
       <span class="pr-quando ${g <= 1 ? "vicino" : ""}">${quando}</span></button>`;
   }).join("")}</div>`;
 }
+/* due settimane, da lunedì: un colpo d'occhio sui prossimi giorni */
+function htmlDueSettimane(appts) {
+  const m = {};
+  appts.forEach((a) => { let d = a.inizio.slice(0, 10); const f = (a.fine || a.inizio).slice(0, 10); for (let i = 0; i < 31 && d <= f; i++) { (m[d] ||= []).push(a); d = piuGiorni(d, 1); } });
+  const inizio = lunedi(oggiIso());
+  let h = "";
+  for (let i = 0; i < 14; i++) {
+    const k = piuGiorni(inizio, i), d = new Date(k + "T00:00"), l = m[k] || [];
+    const punti = [...new Set(l.map((a) => (a.completato ? "fatto" : GRUPPI_APP[gruppoDi(a.categoria)].col)))].slice(0, 3).map((c) => (c === "fatto" ? `<i class="fatto"></i>` : `<i style="--c:${c}"></i>`)).join("");
+    const cls = [k === oggiIso() ? "oggi" : "", k < oggiIso() ? "fuori" : "", d.getDay() % 6 === 0 ? "weekend" : ""].filter(Boolean).join(" ");
+    h += `<button type="button" class="cal-d ${cls}" data-g="${k}" aria-label="${d.getDate()} ${MESI_L[d.getMonth()]}${l.length ? `, ${l.length} appuntament${l.length === 1 ? "o" : "i"}` : ""}"><span>${d.getDate()}</span><em>${punti}</em></button>`;
+  }
+  return `<div class="settimane" id="h-cal"><div class="sett-testa">${["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"].map((x) => `<span>${x}</span>`).join("")}</div><div class="sett-griglia">${h}</div></div>`;
+}
 async function vistaHome() {
-  const [info, comp, appts, allen, corse, carteTutte, pagamenti] = await Promise.all([LOC ? api("/api/impostazioni") : Promise.resolve(null), api("/api/diario?tipo=compleanno"),
-    api("/api/appuntamenti"), api("/api/diario?tipo=allenamento"), api("/api/diario?tipo=corsa"), caricaCarte(), caricaPagamenti()]);
+  const [info, appts, tuttiApp, allen, corse, carteTutte, pagamenti, pesi] = await Promise.all([LOC ? api("/api/impostazioni") : Promise.resolve(null),
+    api("/api/appuntamenti"), api("/api/appuntamenti?tutti=true"), api("/api/diario?tipo=allenamento"), api("/api/diario?tipo=corsa"), caricaCarte(), caricaPagamenti(), api("/api/diario?tipo=peso")]);
   const urgenti = ordinaPag(pagamenti.filter((x) => !x.pagato && x.scadenza && giorniA(x.scadenza) <= 7));
   const carte = ordinaCarte(carteTutte);
-  const compOggi = comp.filter((x) => infoComp(x).g <= 1);
   const ora = new Date().getHours(), oggi = new Date();
   const saluto = ora < 6 ? "Buonanotte" : ora < 13 ? "Buongiorno" : ora < 18 ? "Buon pomeriggio" : "Buonasera";
   const backupVecchio = LOC && info.documenti > 0 && (!info.ultimo_backup || giorniA(info.ultimo_backup.slice(0, 10)) < -30);
-  const ultAll = giorniAllenamento(allen)[0], stC = corse.length ? statCorse(corse) : null, ultC = stC?.l[stC.n - 1];
-  const palestraSub = [ultAll ? `🏋️ ${dataIt(ultAll.data).replace(/ \d{4}$/, "")} · ${ultAll.esercizi.length} eserciz${ultAll.esercizi.length === 1 ? "io" : "i"}` : "",
-    ultC ? `🏃 ${kmT(ultC.extra.km)} km a ${passoTesto(ultC.extra.passo)}/km` : ""].filter(Boolean).join(" · ") || "Allenamenti, corse e peso";
+  const ultAll = giorniAllenamento(allen)[0], stC = corse.length ? statCorse(corse) : null, ultC = stC?.l[stC.n - 1], pAtt = ultimoPeso(pesi);
+  const palestraSub = [ultAll ? `Pesi ${dataIt(ultAll.data).replace(/ \d{4}$/, "")} · ${ultAll.esercizi.length} eserciz${ultAll.esercizi.length === 1 ? "io" : "i"}` : "",
+    ultC ? `Corsa ${kmT(ultC.extra.km)} km a ${passoTesto(ultC.extra.passo)}/km` : ""].filter(Boolean).join(" · ") || "Allenamenti, corse e peso";
+  const settimana = giorniAllenamento(allen).filter((d) => d.data >= lunedi(oggiIso())).length + (stC ? stC.l.filter((x) => x.data >= lunedi(oggiIso())).length : 0);
+  const giornoNome = GIORNI[oggi.getDay()][0].toUpperCase() + GIORNI[oggi.getDay()].slice(1);
   app.innerHTML = `
-    <div class="top home-top"><h1>${saluto}<small>${GIORNI[oggi.getDay()]} ${oggi.getDate()} ${MESI_L[oggi.getMonth()]}</small></h1>
-      <a class="logo-app" href="#/io" aria-label="I miei dati"><img src="static/icona.svg" alt="LifeApp"></a></div>
+    <header class="h-testa"><div class="h-data"><span class="h-saluto">${saluto}</span><span class="h-giorno">${giornoNome} <span>${oggi.getDate()}</span> ${MESI_L[oggi.getMonth()]}</span></div>
+      <a class="logo-app" href="#/io" aria-label="I miei dati"><img src="static/icona.svg" alt="LifeApp"></a></header>
+    <button class="h-meteo" id="h-meteo" type="button">${svg("meteo")}<span>Meteo</span></button>
     ${bannerInstalla()}
-    ${compOggi.map((x) => `<a class="avviso festa" href="#/diario/compleanno"><div class="av-ico">🎂</div><div style="flex:1"><b>${infoComp(x).g === 0 ? "Oggi" : "Domani"} è il compleanno di ${esc(x.titolo)}!</b><div class="small">${infoComp(x).anni ? `Compie ${infoComp(x).anni} anni. ` : ""}Ricordati gli auguri 🎉</div></div></a>`).join("")}
-    <div class="cerca-home"><svg class="ico"><use href="#i-cerca"/></svg><input type="search" id="q" placeholder="Cerca nei documenti…" enterkeyhint="search" autocomplete="off"></div>
+    <div class="cerca-home">${svg("cerca")}<input type="search" id="q" placeholder="Cerca nei documenti" enterkeyhint="search" autocomplete="off"></div>
     <div id="q-ris"></div>
+    <div class="azioni-rapide">
+      <button data-h="foto">${svg("foto")}Fotografa</button>
+      <button data-h="file">${svg("carica")}Carica file</button>
+      <button data-h="app">${svg("appunt")}Appuntamento</button>
+      <button data-h="pw">${svg("chiave")}Password</button>
+    </div>
     <div class="home-griglia">
       <div class="col">
-        <div class="azioni-home">
-          <button data-h="foto"><span class="ah-ico"><svg class="ico"><use href="#i-foto"/></svg></span>Fotografa</button>
-          <button data-h="file"><span class="ah-ico"><svg class="ico"><use href="#i-carica"/></svg></span>Carica file</button>
-          <button data-h="app"><span class="ah-ico"><svg class="ico"><use href="#i-appunt"/></svg></span>Appuntam.</button>
-          <button data-h="pw"><span class="ah-ico"><svg class="ico"><use href="#i-chiave"/></svg></span>Password</button>
-        </div>
-        <section class="meteo" id="meteo" aria-label="Meteo"><div class="mt-carico">Carico il meteo…</div></section>
+        <div class="sezione"><h2>Prossimi appuntamenti</h2><button class="link-btn" id="h-nuovo">Nuovo</button></div>
+        <div id="h-app"></div>
+        <div class="sezione"><h2>Calendario</h2><a href="#/agenda">Apri</a></div>
+        ${htmlDueSettimane(tuttiApp)}
       </div>
       <div class="col">
-        <div class="sezione"><h2>Prossimi appuntamenti</h2><button class="link-btn" id="h-nuovo">＋ Nuovo</button></div>
-        <div id="h-app"></div>
-        <div class="sezione"><h2>💳 Le mie carte</h2><a href="#/carte">${carte.length ? "Tutte ›" : "Apri ›"}</a></div>
+        <div class="sezione"><h2>Le mie carte</h2><a href="#/carte">${carte.length ? "Tutte" : "Apri"}</a></div>
         <div class="carte-mini" id="h-carte">${carte.slice(0, 10).map((c) => `<button type="button" class="carta-btn" data-carta="${esc(c.id)}">${htmlCarta(c, "mini")}</button>`).join("")}
           <button type="button" class="carta-btn" id="h-nuova-carta" aria-label="Aggiungi una carta"><span class="carta mini nuova"><span class="piu">＋</span>${carte.length ? "" : "<small>Aggiungi le tue carte fedeltà</small>"}</span></button></div>
-        <a class="palestra-card" href="#/palestra"><span class="pc-ico">🏋️</span><div style="flex:1;min-width:0"><b>Palestra</b><div class="small muted">${palestraSub}</div></div><span class="dx">›</span></a>
-        ${urgenti.length && radicePagamenti() ? `<a class="avviso pag-avviso" href="#/c/${radicePagamenti().id}"><div class="av-ico">💶</div><div style="flex:1"><b>${urgenti.length} pagament${urgenti.length === 1 ? "o" : "i"} da fare · ${euro(urgenti.reduce((t, x) => t + (x.importo || 0), 0))}</b>
+        <div class="sezione"><h2>Palestra</h2><a href="#/palestra">Apri</a></div>
+        <a class="palestra-card" href="#/palestra"><span class="pc-ico">${svg("pesi")}</span><div style="flex:1;min-width:0"><b>Allenamenti</b><div class="small muted">${palestraSub}</div></div><span class="dx">›</span></a>
+        <div class="pc-dati"><a href="#/palestra"><small>Questa settimana</small><b>${settimana}</b></a><a href="#/corsa"><small>Km nel mese</small><b>${stC ? kmT(stC.mese) : "—"}</b></a><a href="#/corpo"><small>Peso</small><b>${pAtt ? kgTesto(pAtt.extra.peso) : "—"}</b></a></div>
+        ${urgenti.length && radicePagamenti() ? `<a class="avviso pag-avviso" href="#/c/${radicePagamenti().id}"><div class="av-ico">${svg("euro")}</div><div style="flex:1"><b>${urgenti.length} pagament${urgenti.length === 1 ? "o" : "i"} da fare · ${euro(urgenti.reduce((t, x) => t + (x.importo || 0), 0))}</b>
           <div class="small muted">${esc(urgenti[0].titolo)}: ${statoPag(urgenti[0])[1].toLowerCase()}</div></div><span class="dx">›</span></a>` : ""}
-        ${S.daSmistare ? `<a class="avviso" href="#/da-smistare"><div class="av-ico">📥</div><div style="flex:1"><b>${S.daSmistare} document${S.daSmistare === 1 ? "o" : "i"} da sistemare</b><div class="small muted">Tocca per metterl${S.daSmistare === 1 ? "o" : "i"} nella cartella giusta</div></div><span class="dx">›</span></a>` : ""}
-        ${backupVecchio ? `<a class="avviso" href="#/altro"><div class="av-ico">💾</div><div style="flex:1"><b>Fai un backup</b><div class="small muted">${info.ultimo_backup ? "L'ultimo è del " + dataIt(info.ultimo_backup.slice(0, 10)) : "Non hai ancora salvato una copia"} — serve 1 minuto</div></div><span class="dx">›</span></a>` : ""}
+        ${S.daSmistare ? `<a class="avviso" href="#/da-smistare"><div class="av-ico">${svg("archivio")}</div><div style="flex:1"><b>${S.daSmistare} document${S.daSmistare === 1 ? "o" : "i"} da sistemare</b><div class="small muted">Tocca per metterl${S.daSmistare === 1 ? "o" : "i"} nella cartella giusta</div></div><span class="dx">›</span></a>` : ""}
+        ${backupVecchio ? `<a class="avviso" href="#/altro"><div class="av-ico">${svg("salva")}</div><div style="flex:1"><b>Fai un backup</b><div class="small muted">${info.ultimo_backup ? "L'ultimo è del " + dataIt(info.ultimo_backup.slice(0, 10)) : "Non hai ancora salvato una copia"}: serve un minuto</div></div><span class="dx">›</span></a>` : ""}
       </div>
     </div>`;
   $("#non-ora") && ($("#non-ora").onclick = () => { sessionStorage.setItem("no-installa", "1"); $(".avviso.install").remove(); });
-  $(".azioni-home").onclick = (e) => {
+  $(".azioni-rapide").onclick = (e) => {
     const h = e.target.closest("[data-h]")?.dataset.h; if (!h) return;
     if (h === "foto" || h === "file") scegliFile({ foto: h === "foto", dopo: render });
     if (h === "app") schedaAppuntamento({}, render);
     if (h === "pw") location.hash = "#/password";
   };
   $("#h-nuovo").onclick = () => schedaAppuntamento({}, render);
+  $("#h-cal").onclick = (e) => { const b = e.target.closest("[data-g]"); if (!b) return; cal.giorno = b.dataset.g; cal.mese = cal.giorno.slice(0, 7); location.hash = "#/agenda"; };
   $("#h-carte").onclick = (e) => {
     if (e.target.closest("#h-nuova-carta")) return aggiungiCarta(null, render);
     const b = e.target.closest("[data-carta]"); if (b) mostraCarta(carte.find((c) => c.id === b.dataset.carta), render);
@@ -629,7 +649,7 @@ async function vistaHome() {
     const altri = scelti.length - visibili.length;
     $("#h-app").innerHTML = htmlFiltriApp(conte) + (!on.length ? `<div class="card vuoto-mini">Hai spento tutte le categorie: tocca quelle che vuoi vedere.</div>`
       : visibili.length ? htmlProssimiColore(visibili) + `<a class="h-tutti" href="#/agenda">${altri > 0 ? `+ ${altri === 1 ? "1 altro" : `altri ${altri}`} nei prossimi ${GIORNI_HOME} giorni · ` : ""}Apri il calendario ›</a>`
-      : `<button class="card vuoto-mini" id="h-vuoto">✨ Niente nei prossimi ${GIORNI_HOME} giorni${on.length < Object.keys(GRUPPI_APP).length ? " in queste categorie" : ""}. <b>Aggiungi un appuntamento →</b></button>`);
+      : `<button class="card vuoto-mini" id="h-vuoto">Niente nei prossimi ${GIORNI_HOME} giorni${on.length < Object.keys(GRUPPI_APP).length ? " in queste categorie" : ""}. <b>Aggiungi un appuntamento</b></button>`);
   };
   collegaFiltriApp($("#h-app"), disegnaApp);
   $("#h-app").addEventListener("click", (e) => {
@@ -653,7 +673,23 @@ async function vistaHome() {
     }, 220);
   };
   q.onkeydown = (e) => { if (e.key === "Enter" && q.value.trim()) location.hash = "#/cerca/" + encodeURIComponent(q.value.trim()); };
-  disegnaMeteo($("#meteo"));
+  meteoInBreve($("#h-meteo"));
+}
+/* il meteo in una riga sotto la data; toccandola si apre il dettaglio */
+async function meteoInBreve(el) {
+  const M = window.Meteo, l = M.luogo();
+  el.onclick = () => apriMeteo(() => meteoInBreve(el));
+  if (!l) { el.innerHTML = `${svg("meteo")}<span>Imposta il meteo</span>`; return; }
+  el.innerHTML = `${svg("meteo")}<span>${esc(l.nome)}</span>`;
+  try {
+    const d = await M.previsioni(l);
+    if (!el.isConnected) return;
+    el.innerHTML = `${svg("meteo")}<span>${esc(l.nome)}</span><b>${Math.round(d.adesso.temp)}°</b><span>${esc(d.adesso.testo)}</span><i class="sep"></i><span>max ${Math.round(d.oggi.max)}° min ${Math.round(d.oggi.min)}°</span>`;
+  } catch (e) { /* senza rete resta solo il nome della città */ }
+}
+function apriMeteo(dopo) {
+  const v = foglio(`<h3>Meteo ${xBtn}</h3><section class="meteo" id="meteo" aria-label="Meteo"><div class="mt-carico">Carico il meteo…</div></section>`, { onClose: dopo });
+  disegnaMeteo($("#meteo", v));
 }
 
 /* ------------------------------------------------------------------ meteo (dati chiesti via https e mai salvati) */
@@ -972,8 +1008,8 @@ function moduloCarta(c, dopo, nuova = false) {
 }
 
 /* ================================================================== PAGAMENTI (pagoPA dell'università, multe, tasse, bollette…) */
-const COLORI_PAG = { "università": "#f59e0b", universita: "#f59e0b", multe: "#ef4444", "tasse e tributi": "#8b5cf6", bollette: "#eab308", "sanità e ticket": "#14b8a6", altro: "#64748b" };
-const colorePag = (cat) => (cat && COLORI_PAG[cat.nome.toLowerCase()]) || "#3b82f6";
+const COLORI_PAG = { "università": "#8a7444", universita: "#8a7444", multe: "#9c4a4a", "tasse e tributi": "#5c6f91", bollette: "#b0643c", "sanità e ticket": "#3f6f6a", altro: "#7c828c" };
+const colorePag = (cat) => (cat && COLORI_PAG[cat.nome.toLowerCase()]) || "#1d3557";
 const caricaPagamenti = async () => (await api("/api/pagamenti")) || [];
 const salvaPagamenti = (l) => api("/api/pagamenti", { method: "PUT", json: l });
 const radicePagamenti = () => S.cartelle.find((c) => c.tipo === "pagamenti" && c.padre == null);
@@ -1131,21 +1167,25 @@ async function schedaPagamento(x, dopo) {
 }
 
 /* ================================================================== CALENDARIO */
-const FASCE = [["tutto", "📌", "Tutto il giorno"], ["notte", "🌙", "Notte", 0, 6], ["mattina", "🌅", "Mattina", 6, 12], ["pomeriggio", "☀️", "Pomeriggio", 12, 18], ["sera", "🌆", "Sera", 18, 24]];
-const cal = { mese: null, giorno: null };
+const FASCE = [["tutto", "", "Tutto il giorno"], ["notte", "", "Notte", 0, 6], ["mattina", "", "Mattina", 6, 12], ["pomeriggio", "", "Pomeriggio", 12, 18], ["sera", "", "Sera", 18, 24]];
+const cal = { mese: null, giorno: null, vista: memo.get("cal-vista") || "mese" };
 async function vistaAgenda() {
   const tutti = await api("/api/appuntamenti?tutti=true");
+  if (!LOC && !S.feedCal) { try { const s = await api("/api/impostazioni"); S.feedCal = `webcal://${location.host}/calendario/${s.token_calendario}.ics`; } catch (e) { /* resta il comando */ } }
   if (!cal.giorno) { cal.giorno = oggiIso(); cal.mese = cal.giorno.slice(0, 7); }
-  app.innerHTML = `<div class="top"><h1>Calendario<small>Tocca un giorno per vedere i suoi appuntamenti</small></h1><button class="btn sec small" id="cal-oggi">Oggi</button></div>
+  const statoApple = S.feedCal ? `<span class="ok">Sincronizzato in automatico</span>` : comandoCalPronto() ? `<span class="ok">Collegato con il Comando Rapido</span>` : "Collegalo una volta sola: poi ci pensa LifeApp";
+  app.innerHTML = `<div class="top"><h1>Calendario<small>${cal.vista === "elenco" ? "I prossimi impegni, giorno per giorno" : "Tocca un giorno per vedere i suoi appuntamenti"}</small></h1><button class="btn sec small" id="cal-oggi">Oggi</button></div>
+    <div class="cal-barra"><div class="segmento" id="cal-vista"><button type="button" data-v="mese" class="${cal.vista === "mese" ? "on" : ""}">Mese</button><button type="button" data-v="elenco" class="${cal.vista === "elenco" ? "on" : ""}">Elenco</button></div></div>
     <div id="cal-filtri"></div>
-    <div class="cal" id="calendario">
+    <div class="cal" id="calendario" ${cal.vista === "elenco" ? "hidden" : ""}>
       <div class="cal-testa"><button class="iconbtn" id="cal-prima" aria-label="Mese precedente">‹</button><b id="cal-titolo"></b><button class="iconbtn" id="cal-dopo" aria-label="Mese successivo">›</button></div>
       <div class="cal-sett">${["L", "M", "M", "G", "V", "S", "D"].map((x) => `<span>${x}</span>`).join("")}</div>
       <div class="cal-griglia" id="cal-griglia"></div>
     </div>
-    <div class="cal-giorno" id="cal-giorno" aria-live="polite"></div>
-    ${!comandoCalPronto() ? `<button class="avviso" id="collega" style="margin-top:14px;width:100%;text-align:left"><div class="av-ico">📲</div>
-      <div style="flex:1"><b>Collega il Calendario dell'iPhone</b><div class="small muted">Una volta sola: poi gli appuntamenti finiscono da soli anche nel Calendario.</div></div><span class="dx">›</span></button>` : ""}`;
+    <div class="cal-giorno" id="cal-giorno" aria-live="polite" ${cal.vista === "elenco" ? "hidden" : ""}></div>
+    <div id="cal-elenco" ${cal.vista === "elenco" ? "" : "hidden"}></div>
+    <button class="cal-apple" id="collega" type="button"><span class="ca-ico"><small>${GIORNI[new Date().getDay()].slice(0, 3)}</small><b>${new Date().getDate()}</b></span>
+      <span class="ca-testo"><b>Calendario dell'iPhone</b><span>${statoApple}</span></span><span class="dx">›</span></button>`;
   const perGiorno = () => {
     const on = filtriApp(), m = {};
     tutti.filter((a) => on.includes(gruppoDi(a.categoria))).forEach((a) => {
@@ -1176,23 +1216,36 @@ async function vistaAgenda() {
   const rigaApp = (a) => {
     const gr = GRUPPI_APP[gruppoDi(a.categoria)];
     return `<div class="cg-app ${a.completato ? "fatto" : ""}" data-app="${a.id}" style="--c:${gr.col}"><button type="button" class="cg-spunta" data-fatto="${a.id}" aria-label="${a.completato ? "Segna come da fare" : "Segna come completato"}">${a.completato ? "✓" : ""}</button><div class="cg-ora">${a.tutto_il_giorno ? "tutto il giorno" : `${oraDa(a.inizio)}<small>${oraDa(a.fine)}</small>`}</div>
-      <div class="cg-corpo"><b>${esc(a.icona || gr.ico)} ${esc(a.titolo)}${a.allegati ? ` <i class="clip">📎${a.allegati}</i>` : ""}</b><span>${gr.nome}${a.luogo ? " · 📍 " + esc(a.luogo) : ""}</span></div><span class="dx">›</span></div>`;
+      <div class="cg-corpo"><b>${esc(a.titolo)}${a.allegati ? ` <i class="clip">📎${a.allegati}</i>` : ""}</b><span>${gr.nome}${a.luogo ? " · " + esc(a.luogo) : ""}</span></div><span class="dx">›</span></div>`;
+  };
+  /* elenco: da oggi in avanti, raggruppato per giorno */
+  const disegnaElenco = () => {
+    const giorni = Object.keys(mappa).filter((k) => k >= oggiIso()).sort().slice(0, 40);
+    $("#cal-elenco").innerHTML = giorni.length ? giorni.map((k) => {
+      const d = new Date(k + "T00:00"), rel = giorniA(k), l = mappa[k].slice().sort((a, b) => a.inizio.localeCompare(b.inizio));
+      const quando = rel === 0 ? "Oggi" : rel === 1 ? "Domani" : rel < 7 ? "" : `tra ${rel} giorni`;
+      return `<div class="elenco-giorno"><div class="eg-testa"><b>${d.getDate()} ${MESI_L[d.getMonth()]}</b><span>${GIORNI[d.getDay()]}${d.getFullYear() !== new Date().getFullYear() ? " " + d.getFullYear() : ""}</span>${quando ? `<span class="tag">${quando}</span>` : ""}</div>${l.map(rigaApp).join("")}</div>`;
+    }).join("") : `<button class="cg-vuoto" id="cg-vuoto"><b>Nessun impegno in arrivo</b><span class="small muted">Tocca per aggiungere un appuntamento</span></button>`;
   };
   const disegnaGiorno = () => {
     const g = cal.giorno, l = (mappa[g] || []).slice().sort((a, b) => a.inizio.localeCompare(b.inizio)), d = new Date(g + "T00:00"), rel = giorniA(g);
     const fascia = (a) => { if (a.tutto_il_giorno || a.inizio.slice(0, 10) !== g) return "tutto"; const h = +oraDa(a.inizio).slice(0, 2); return h < 6 ? "notte" : h < 12 ? "mattina" : h < 18 ? "pomeriggio" : "sera"; };
     const quando = rel === 0 ? "Oggi" : rel === 1 ? "Domani" : rel === -1 ? "Ieri" : "";
     $("#cal-giorno").innerHTML = `<div class="cg-testa"><div><b>${GIORNI[d.getDay()][0].toUpperCase() + GIORNI[d.getDay()].slice(1)} ${d.getDate()} ${MESI_L[d.getMonth()]}</b>${quando ? ` <span class="tag">${quando}</span>` : ""}
-        <div class="small muted">${l.length ? `${l.length} appuntament${l.length === 1 ? "o" : "i"}` : "Nessun appuntamento"}</div></div><button class="btn small" id="cg-nuovo">＋ Aggiungi</button></div>
+        <div class="small muted">${l.length ? `${l.length} appuntament${l.length === 1 ? "o" : "i"}` : "Nessun appuntamento"}</div></div><button class="btn small" id="cg-nuovo">Aggiungi</button></div>
       ${l.length ? FASCE.map(([k, ico, nome, da, a]) => {
         const x = l.filter((y) => fascia(y) === k);
-        return x.length ? `<div class="fascia"><div class="fascia-tit">${ico} ${nome}${da != null ? `<span>${String(da).padStart(2, "0")}–${String(a).padStart(2, "0")}</span>` : ""}</div>${x.map(rigaApp).join("")}</div>` : "";
-      }).join("") : `<button class="cg-vuoto" id="cg-vuoto"><span>✨</span><b>Giornata libera</b><span class="small muted">Tocca per aggiungere un appuntamento</span></button>`}`;
+        return x.length ? `<div class="fascia"><div class="fascia-tit">${nome}${da != null ? `<span>${String(da).padStart(2, "0")}–${String(a).padStart(2, "0")}</span>` : ""}</div>${x.map(rigaApp).join("")}</div>` : "";
+      }).join("") : `<button class="cg-vuoto" id="cg-vuoto"><b>Giornata libera</b><span class="small muted">Tocca per aggiungere un appuntamento</span></button>`}`;
   };
   const vai = (delta) => { const [y, m] = cal.mese.split("-").map(Number); cal.mese = isoLocale(new Date(y, m - 1 + delta, 1)).slice(0, 7); disegnaFiltri(); disegnaMese(); };
   $("#cal-prima").onclick = () => vai(-1);
   $("#cal-dopo").onclick = () => vai(1);
-  $("#cal-oggi").onclick = () => { cal.giorno = oggiIso(); cal.mese = cal.giorno.slice(0, 7); disegnaFiltri(); disegnaMese(); disegnaGiorno(); };
+  $("#cal-oggi").onclick = () => { cal.giorno = oggiIso(); cal.mese = cal.giorno.slice(0, 7); disegnaFiltri(); disegnaMese(); disegnaGiorno(); if (cal.vista === "elenco") scrollTo({ top: 0, behavior: "smooth" }); };
+  $("#cal-vista").onclick = (e) => {
+    const b = e.target.closest("[data-v]"); if (!b || b.dataset.v === cal.vista) return;
+    cal.vista = b.dataset.v; memo.set("cal-vista", cal.vista); vistaAgenda();
+  };
   $("#cal-griglia").onclick = (e) => {
     const b = e.target.closest("[data-g]"); if (!b) return;
     cal.giorno = b.dataset.g;
@@ -1203,21 +1256,22 @@ async function vistaAgenda() {
   let x0 = null;   // scorri a destra/sinistra per cambiare mese
   $("#calendario").addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; }, { passive: true });
   $("#calendario").addEventListener("touchend", (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 55) vai(dx < 0 ? 1 : -1); });
-  collegaFiltriApp($("#cal-filtri"), () => { mappa = perGiorno(); disegnaFiltri(); disegnaMese(); disegnaGiorno(); });
-  $("#cal-giorno").onclick = async (e) => {
+  collegaFiltriApp($("#cal-filtri"), () => { mappa = perGiorno(); disegnaFiltri(); disegnaMese(); disegnaGiorno(); disegnaElenco(); });
+  const tocco = async (e) => {
     if (e.target.closest("#cg-nuovo, #cg-vuoto")) return schedaAppuntamento({ inizio: cal.giorno }, vistaAgenda);
     const sp = e.target.closest("[data-fatto]");
     if (sp) {
       const a = tutti.find((x) => x.id === +sp.dataset.fatto); a.completato = !a.completato;
       await api(`/api/appuntamenti/${a.id}`, { method: "PUT", json: a });
-      toast(a.completato ? "✅ Completato: resta nel calendario, non più in Home" : "↩️ Di nuovo da fare"); mappa = perGiorno(); disegnaMese(); disegnaGiorno(); return;
+      toast(a.completato ? "Completato: resta nel calendario, non più in Home" : "Di nuovo da fare"); mappa = perGiorno(); disegnaMese(); disegnaGiorno(); disegnaElenco(); return;
     }
     const v = e.target.closest("[data-app]"); if (v) schedaAppuntamento(tutti.find((a) => a.id === +v.dataset.app), vistaAgenda);
   };
-  $("#collega") && ($("#collega").onclick = () => configuraCalendario());
+  $("#cal-giorno").onclick = tocco; $("#cal-elenco").onclick = tocco;
+  $("#collega").onclick = () => apriCalendarioIphone(vistaAgenda);
   const b = document.createElement("button"); b.className = "fab"; b.innerHTML = "<span>＋</span>"; b.setAttribute("aria-label", "Nuovo appuntamento");
   b.onclick = () => schedaAppuntamento({ inizio: cal.giorno }, vistaAgenda); app.appendChild(b);
-  disegnaFiltri(); disegnaMese(); disegnaGiorno();
+  disegnaFiltri(); disegnaMese(); disegnaGiorno(); disegnaElenco();
 }
 
 /* ------------------------------------------------------------------ scheda appuntamento: nuovo o modifica, tutto a tocchi */
@@ -1357,30 +1411,48 @@ function schedaAppuntamento(a = {}, dopo) {
 }
 
 /* ================================================================== PALESTRA: schede in alto (Pesi · Corsa · Corpo, e in futuro altre) */
-const SEZ_PALESTRA = [["palestra", "🏋️", "Pesi"], ["corsa", "🏃", "Corsa"], ["corpo", "⚖️", "Corpo"]];
+const SEZ_PALESTRA = [["palestra", "", "Pesi"], ["corsa", "", "Corsa"], ["corpo", "", "Corpo"]];
 const htmlTestaPalestra = (k, sotto) => `<div class="top"><a class="iconbtn" href="#/" aria-label="Indietro">‹</a><h1 style="font-size:28px">Palestra<small>${sotto}</small></h1></div>
-  <nav class="tab-palestra">${SEZ_PALESTRA.map(([h, i, n]) => `<a href="#/${h}" class="${h === k ? "on" : ""}"><span>${i}</span>${n}</a>`).join("")}</nav>`;
+  <nav class="tab-palestra">${SEZ_PALESTRA.map(([h, i, n]) => `<a href="#/${h}" class="${h === k ? "on" : ""}">${n}</a>`).join("")}</nav>`;
 async function vistaCorpo() {
-  const [pesi, prof] = await Promise.all([api("/api/diario?tipo=peso"), api("/api/profilo")]);
-  const pAtt = ultimoPeso(pesi), alt = +prof.altezza || null, b = bmi(pAtt?.extra?.peso, alt);
-  const ord = pesi.slice().sort((x, y) => (x.data || "").localeCompare(y.data || "") || x.id - y.id);
-  app.innerHTML = htmlTestaPalestra("corpo", "Peso, altezza e BMI") + `
-    <div class="bilancio corpo"><div class="bil-griglia" style="margin-top:0">
-      <button class="corpo-dato" id="agg-peso"><div class="bil-et">Peso</div><div class="bil-n">${pAtt ? kgTesto(pAtt.extra.peso) : "—"}</div><div class="bil-sub">${pAtt ? dataIt(pAtt.data) : "tocca per inserirlo"}</div></button>
-      <button class="corpo-dato" id="agg-alt"><div class="bil-et">Altezza</div><div class="bil-n">${alt ? alt + " cm" : "—"}</div><div class="bil-sub">${alt ? "" : "tocca per inserirla"}</div></button>
-      <div class="corpo-dato"><div class="bil-et">BMI</div><div class="bil-n">${b ? dec(b.v, 1) : "—"}</div><div class="bil-sub">${b ? b.etichetta : "serve peso e altezza"}</div></div>
-    </div></div>
-    <button class="btn block" id="nuovo-peso" style="margin:4px 0 10px">⚖️ Segna il peso di oggi</button>
-    ${ord.length >= 2 ? `<div class="grafico-card"><div class="g-tit">Il mio peso</div><div id="g-peso"></div></div>` : `<p class="small muted" style="margin:6px 4px">Segna il peso ogni tanto: qui vedrai come cambia nel tempo.</p>`}
-    ${ord.length ? `<div class="sezione"><h2>Storico</h2></div><div class="lista">${ord.slice().reverse().slice(0, 12).map((x) => { const d = new Date(x.data + "T00:00");
-      return `<div class="voce"><div class="datebox" style="--c:var(--accent)"><div class="m">${MESI[d.getMonth()]}</div><div class="g">${d.getDate()}</div></div><div class="corpo"><div class="tit">${kgTesto(x.extra.peso)}</div><div class="sub">${dataIt(x.data)}</div></div></div>`; }).join("")}</div>` : ""}`;
+  const [tutti, prof] = await Promise.all([api("/api/diario?tipo=peso"), api("/api/profilo")]);
+  const ordT = tutti.slice().sort((x, y) => (x.data || "").localeCompare(y.data || "") || x.id - y.id);
+  const ord = ordT.filter((x) => x.extra?.peso), vite = ordT.filter((x) => x.extra?.vita), grassi = ordT.filter((x) => x.extra?.grasso);
+  const pAtt = ord[ord.length - 1], vAtt = vite[vite.length - 1], gAtt = grassi[grassi.length - 1];
+  const alt = +prof.altezza || null, b = bmi(pAtt?.extra?.peso, alt);
+  // variazione nell'ultimo mese: confronto con la misura più vicina a 30 giorni fa
+  const rif = pAtt ? ord.filter((x) => x.data <= piuGiorni(pAtt.data, -25)).pop() : null;
+  const delta = rif ? pAtt.extra.peso - rif.extra.peso : null;
+  const whtr = vAtt && alt ? vAtt.extra.vita / alt : null;
+  const magra = pAtt && gAtt ? pAtt.extra.peso * (1 - gAtt.extra.grasso / 100) : null;
+  const fmt1 = (n) => (Math.round(n * 10) / 10).toLocaleString("it-IT");
+  app.innerHTML = htmlTestaPalestra("corpo", "Peso, misure e composizione") + `
+    <div class="al-numeri corpo-numeri">
+      <button type="button" class="corpo-dato" id="agg-peso"><small>Peso</small><b>${pAtt ? kgTesto(pAtt.extra.peso) : "—"}</b><small>${pAtt ? dataIt(pAtt.data).replace(/ \d{4}$/, "") : "tocca per inserirlo"}</small></button>
+      <div><small>Ultimo mese</small><b class="${delta == null ? "" : delta <= 0 ? "stato-ok" : "stato-warn"}">${delta == null ? "—" : (delta > 0 ? "+" : delta < 0 ? "−" : "") + fmt1(Math.abs(delta)) + " kg"}</b><small>${rif ? "dal " + dataIt(rif.data).replace(/ \d{4}$/, "") : "servono più misure"}</small></div>
+      <div><small>BMI</small><b>${b ? dec(b.v, 1) : "—"}</b><small>${b ? b.etichetta : "serve peso e altezza"}</small></div>
+      <button type="button" class="corpo-dato" id="agg-alt"><small>Altezza</small><b>${alt ? alt + " cm" : "—"}</b><small>${alt ? "tocca per cambiarla" : "tocca per inserirla"}</small></button>
+      <div><small>Girovita</small><b>${vAtt ? fmt1(vAtt.extra.vita) + " cm" : "—"}</b><small>${whtr ? `vita/altezza ${dec(whtr, 2)} · ${whtr < 0.5 ? "nella norma" : whtr < 0.6 ? "da tenere d'occhio" : "alto"}` : "misura all'ombelico"}</small></div>
+      <div><small>Massa grassa</small><b>${gAtt ? fmt1(gAtt.extra.grasso) + "%" : "—"}</b><small>${magra ? `massa magra ${kgTesto(magra)}` : "dalla bilancia smart"}</small></div>
+    </div>
+    <button class="btn block" id="nuovo-peso" style="margin:14px 0 10px">Nuova misurazione</button>
+    ${ord.length >= 2 ? `<div class="grafico-card"><div class="g-tit">Peso</div><div id="g-peso"></div></div>` : `<p class="small muted" style="margin:6px 4px">Segna il peso ogni tanto: qui vedrai come cambia nel tempo.</p>`}
+    ${vite.length >= 2 ? `<div class="grafico-card"><div class="g-tit">Girovita</div><div id="g-vita-c"></div></div>` : ""}
+    ${grassi.length >= 2 ? `<div class="grafico-card"><div class="g-tit">Massa grassa</div><div id="g-grasso"></div></div>` : ""}
+    ${ordT.length ? `<div class="sezione"><h2>Storico</h2></div><div class="lista" id="storico-corpo">${ordT.slice().reverse().slice(0, 15).map((x) => { const d = new Date(x.data + "T00:00"), e = x.extra || {};
+      return `<div class="voce" data-mis="${x.id}"><div class="datebox" style="--c:var(--accent)"><div class="m">${MESI[d.getMonth()]}</div><div class="g">${d.getDate()}</div></div><div class="corpo"><div class="tit">${e.peso ? kgTesto(e.peso) : "—"}</div>
+        <div class="sub">${[e.vita ? `vita ${fmt1(e.vita)} cm` : "", e.grasso ? `grasso ${fmt1(e.grasso)}%` : "", dataIt(x.data)].filter(Boolean).join(" · ")}</div></div><div class="dx">›</div></div>`; }).join("")}</div>` : ""}`;
   const ric = () => vistaCorpo();
   ["#agg-peso", "#agg-alt", "#nuovo-peso"].forEach((s) => ($(s).onclick = () => aggiornaCorpo(prof, pAtt, ric)));
-  if ($("#g-peso")) {
-    const vals = ord.map((x) => x.extra.peso);
-    window.Grafici.linea($("#g-peso"), { categorie: ord.map((x) => dataIt(x.data).replace(/ \d{4}$/, "")), serie: [{ nome: "Peso", slot: 1, tipo: "linea", punti: true, valori: vals }],
-      ...intervalloY(vals), formato: (v) => kgTesto(v).replace(" kg", ""), titoloTabella: "Vedi i pesi in tabella" });
-  }
+  $("#storico-corpo") && ($("#storico-corpo").onclick = (e) => { const v = e.target.closest("[data-mis]"); if (v) aggiornaCorpo(prof, pAtt, ric, tutti.find((x) => x.id === +v.dataset.mis)); });
+  const linea = (el, l, campo, nome, slot, fmt) => {
+    const vals = l.map((x) => x.extra[campo]);
+    window.Grafici.linea(el, { categorie: l.map((x) => dataIt(x.data).replace(/ \d{4}$/, "")), serie: [{ nome, slot, tipo: "linea", punti: true, valori: vals }],
+      ...intervalloY(vals), formato: fmt, titoloTabella: "Vedi i numeri in tabella" });
+  };
+  $("#g-peso") && linea($("#g-peso"), ord, "peso", "Peso", 1, (v) => kgTesto(v).replace(" kg", ""));
+  $("#g-vita-c") && linea($("#g-vita-c"), vite, "vita", "Girovita (cm)", 2, (v) => fmt1(v));
+  $("#g-grasso") && linea($("#g-grasso"), grassi, "grasso", "Massa grassa (%)", 3, (v) => fmt1(v));
 }
 
 /* ------------------------------------------------------------------ le mie case: in affitto e di proprietà */
@@ -1763,29 +1835,32 @@ function modificaVoce(v) {
 }
 
 /* ------------------------------------------------------------------ altro / impostazioni */
-/* ------------------------------------------------------------------ Aspetto: temi e modo chiaro/scuro */
-const TEMI = [["aurora", "Aurora", "linear-gradient(135deg,#8b5cf6,#d946ef 52%,#6366f1)"], ["oceano", "Oceano", "linear-gradient(135deg,#0ea5e9,#14b8a6 52%,#6366f1)"],
-  ["tramonto", "Tramonto", "linear-gradient(135deg,#f97316,#ec4899 52%,#e11d48)"], ["foresta", "Foresta", "linear-gradient(135deg,#10b981,#22c55e 52%,#0d9488)"],
-  ["oro", "Oro", "linear-gradient(135deg,#f59e0b,#eab308 52%,#d97706)"]];
 function applicaAspetto(tema, modo) {
   const d = document.documentElement;
-  if (tema) { d.dataset.tema = tema; memo.set("tema", tema); }
   if (modo !== undefined) { if (modo) d.dataset.modo = modo; else delete d.dataset.modo; memo.set("modo", modo || null); }
   const bg = getComputedStyle(d).getPropertyValue("--bg").trim();
   $$('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", bg));
 }
 const htmlAspetto = () => {
   const modo = document.documentElement.dataset.modo || "";
-  return `<div class="sezione"><h2>🎨 Aspetto</h2></div>
-    <div class="scelta-gruppo tre" id="modo">${[["", "🌗", "Automatico"], ["chiaro", "☀️", "Chiaro"], ["scuro", "🌙", "Scuro"]].map(([k, ic, n]) =>
-      `<button type="button" data-modo="${k}" class="${k === modo ? "on" : ""}"><span>${ic}</span>${n}</button>`).join("")}</div>`;
+  return `<div class="gruppo-tit">Aspetto</div>
+    <div class="segmento" id="modo">${[["", "Automatico"], ["chiaro", "Chiaro"], ["scuro", "Scuro"]].map(([k, n]) =>
+      `<button type="button" data-modo="${k}" class="${k === modo ? "on" : ""}">${n}</button>`).join("")}</div>
+    <div class="gruppo-nota">Automatico segue l'impostazione dell'iPhone.</div>`;
 };
 function collegaAspetto() {
   $$("#modo [data-modo]").forEach((b) => (b.onclick = () => {
-    const cambia = () => { applicaAspetto(null, b.dataset.modo); $$("#modo button").forEach((x) => x.classList.toggle("on", x === b)); };
-    if (document.startViewTransition) { const vt = document.startViewTransition(cambia); vt.ready.catch(() => {}); vt.finished.catch(() => {}); } else cambia();
+    applicaAspetto(null, b.dataset.modo); $$("#modo button").forEach((x) => x.classList.toggle("on", x === b));
   }));
 }
+/* una riga in stile Impostazioni */
+const voceImp = ({ id = "", href = "", ico, tit, sub = "", val = "", cls = "", freccia = true, attr = "" }) => {
+  const tag = href ? "a" : "div";
+  return `<${tag} class="voce ${cls}" ${id ? `id="${id}"` : ""} ${href ? `href="${href}"` : ""} ${attr}><div class="thumb ic">${svg(ico)}</div>
+    <div class="corpo"><div class="tit">${tit}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>${val ? `<span class="valore">${val}</span>` : ""}${freccia ? `<div class="dx">›</div>` : ""}</${tag}>`;
+};
+/* guide passo passo: in un foglio, così la pagina resta pulita */
+function guida(titolo, html) { foglio(`<h3>${titolo} ${xBtn}</h3><div class="guida">${html}</div>`); }
 
 function cambiaPassword(titolo) {
   const v = foglio(`<h3>${titolo} ${xBtn}</h3><form id="fp"><label class="campo"><span>Password attuale</span><input type="password" name="attuale" autocomplete="current-password"></label>
@@ -1796,78 +1871,110 @@ function cambiaPassword(titolo) {
     catch (err) { toast("⚠️ " + err.message); }
   };
 }
-const sezioneCal = () => `<details class="card"><summary><span class="sum-ico">🗓️</span><span>Calendario dell'iPhone<br><span class="small muted">${comandoCalPronto() ? "✅ Collegato" : "Da collegare (una volta sola)"}</span></span></summary><div class="dentro">
-    <p class="small muted">LifeApp usa un Comando Rapido per inserire le visite nel Calendario, con promemoria.</p>${istruzioniCal()}
-    <button class="btn block" id="cal-ok">${comandoCalPronto() ? "🧪 Prova il comando" : "✅ Ho creato il comando"}</button>
-    ${comandoCalPronto() ? `<button class="link-btn" id="cal-reset">Scollega</button>` : ""}</div></details>`;
-function collegaSezioneCal(ricarica) {
-  $("#cal-ok").onclick = () => {
+/* Calendario dell'iPhone: le strade possibili, spiegate in un foglio */
+function apriCalendarioIphone(ricarica) {
+  const feed = S.feedCal;
+  const v = foglio(`<h3>Calendario dell'iPhone ${xBtn}</h3><div class="scelta-cal">
+    ${feed ? `<div class="opz consigliata"><h4>${svg("agenda")}Abbonamento automatico <span class="pill">Consigliato</span></h4>
+      <p>L'iPhone si abbona al calendario di LifeApp: ogni appuntamento che inserisci qui compare da solo nel Calendario di Apple, senza Comandi Rapidi. iOS lo aggiorna in automatico.</p>
+      <a class="btn block" href="${feed}">Abbonati al calendario</a>${cod(feed)}</div>`
+    : `<div class="opz"><h4>${svg("server")}Sincronizzazione automatica</h4>
+      <p>Perché ogni appuntamento arrivi da solo nel Calendario di Apple serve un indirizzo a cui l'iPhone possa abbonarsi: arriverà con il <b>server di casa</b>. Quando sarà acceso basterà un tocco su “Abbonati”, una volta sola.</p></div>`}
+    <div class="opz ${feed ? "" : "consigliata"}"><h4>${svg("telefono")}Con un Comando Rapido ${comandoCalPronto() ? `<span class="pill ok">Collegato</span>` : ""}</h4>
+      <p>Funziona già adesso: quando salvi un appuntamento, LifeApp lo inserisce nel Calendario con il promemoria tramite il comando “${esc(CMD_CAL)}”.</p>
+      <details><summary>Come si crea (una volta sola)</summary>${istruzioniCal()}</details>
+      <button class="btn block" id="cal-ok">${comandoCalPronto() ? "Prova il comando" : "Ho creato il comando"}</button>
+      ${comandoCalPronto() ? `<button class="link-btn" id="cal-reset">Scollega</button>` : ""}</div>
+    <div class="opz"><h4>${svg("carica")}Un evento alla volta</h4><p>Da ogni appuntamento puoi anche toccare “Aggiungi al Calendario” e aprire il file dell'evento: iOS chiede conferma e lo salva.</p></div>
+  </div>`);
+  $("#cal-ok", v).onclick = () => {
     memo.set("cmd-cal", "1");
     const d = new Date(); d.setDate(d.getDate() + 1);
     const g = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    eseguiComandoCal({ titolo: "Prova LifeApp (puoi cancellarla)", icona: "🧪", inizio: g + "T10:00", fine: g + "T10:30", luogo: "", note: "Evento di prova creato da LifeApp" });
+    eseguiComandoCal({ titolo: "Prova LifeApp (puoi cancellarla)", icona: "", inizio: g + "T10:00", fine: g + "T10:30", luogo: "", note: "Evento di prova creato da LifeApp" });
   };
-  $("#cal-reset") && ($("#cal-reset").onclick = () => { memo.set("cmd-cal", null); ricarica(); });
+  $("#cal-reset", v) && ($("#cal-reset", v).onclick = () => { memo.set("cmd-cal", null); v.chiudi(); ricarica && ricarica(); });
+  return v;
+}
+const statoCalIphone = () => (S.feedCal ? "Abbonamento" : comandoCalPronto() ? "Collegato" : "Da collegare");
+
+async function testaAltro() {
+  const [prof, foto, futuri] = await Promise.all([api("/api/profilo").catch(() => ({})), fotoProfilo().catch(() => null), api("/api/appuntamenti").catch(() => [])]);
+  const nome = (prof.nome || "").trim(), iniz = nome ? nome.split(/\s+/).map((x) => x[0]).slice(0, 2).join("").toUpperCase() : "";
+  return { futuri: futuri.filter((a) => !a.completato).length,
+    html: `<a class="al-profilo" href="#/io"><span class="avatar">${foto ? `<img src="${urlMini(foto)}" alt="">` : iniz || "LA"}</span>
+      <span><b>${esc(nome || "I miei dati")}</b><small>Documenti personali, fototessere e curriculum</small></span><span class="dx">›</span></a>` };
 }
 
 async function vistaAltroLocale() {
-  const s = await api("/api/impostazioni");
+  const [s, t] = await Promise.all([api("/api/impostazioni"), testaAltro()]);
   const percentuale = s.uso && s.quota ? Math.max(1, Math.round((s.uso / s.quota) * 100)) : null;
+  const gBk = s.ultimo_backup ? -giorniA(s.ultimo_backup.slice(0, 10)) : null;
   app.innerHTML = `<div class="top"><h1>Altro<small>Impostazioni e collegamenti con l'iPhone</small></h1></div>
+  ${t.html}
+  <div class="al-numeri">
+    <div><small>Documenti</small><b>${s.documenti}</b></div>
+    <div><small>Appuntamenti in arrivo</small><b>${t.futuri}</b></div>
+    <div><small>Spazio usato</small><b>${s.uso != null ? dimensione(s.uso) : "—"}</b></div>
+    <div><small>Ultimo backup</small><b class="${gBk == null || gBk > 30 ? "stato-warn" : "stato-ok"}">${gBk == null ? "Mai" : gBk === 0 ? "Oggi" : gBk === 1 ? "Ieri" : `${gBk} giorni fa`}</b></div>
+  </div>
+  ${percentuale != null ? `<div class="progresso" style="margin-top:12px"><div style="width:${percentuale}%"></div></div><div class="gruppo-nota">Circa ${dimensione(s.quota)} disponibili per LifeApp. ${s.persistente ? "L'iPhone conserverà questi dati." : "Installa LifeApp sulla Home e fai backup regolari."}</div>` : ""}
 
-  ${IOS && !STANDALONE ? `<details class="card" open><summary><span class="sum-ico">📲</span><span>Installa sulla schermata Home<br><span class="small muted">Da fare subito</span></span></summary><div class="dentro">
-    ${passo(1, "In basso in Safari tocca <b>Condividi</b> (il quadrato con la freccia verso l'alto).")}
-    ${passo(2, "Scorri e tocca <b>Aggiungi alla schermata Home</b> → <b>Aggiungi</b>.")}
-    ${passo(3, "Da ora apri LifeApp <b>solo dall'icona</b> sulla Home.")}</div></details>` : ""}
+  ${IOS && !STANDALONE ? `<div class="gruppo-tit">Da fare subito</div><div class="lista">${voceImp({ id: "inst", ico: "telefono", tit: "Installa sulla schermata Home", sub: "Così LifeApp si apre come un'app" })}</div>` : ""}
 
-  ${sezioneCal()}
+  <div class="gruppo-tit">Backup</div>
+  <div class="lista">
+    ${voceImp({ id: "bk", ico: "salva", tit: "Crea backup e salvalo su File", sub: "Un unico file con tutto, password cifrate" })}
+    ${voceImp({ id: "rip", ico: "ripristina", tit: "Ripristina da un backup" })}
+  </div>
+  <div class="gruppo-nota">I documenti sono salvati solo su questo iPhone: conserva il backup su iCloud Drive o su un computer.</div>
 
-  <details class="card"><summary><span class="sum-ico">📤</span><span>Ricevere file dal menu “Condividi”<br><span class="small muted">Da WhatsApp, Mail, Foto, Safari…</span></span></summary><div class="dentro">
-    <p class="small muted">Senza server, iPhone non permette di mandare un file direttamente dentro LifeApp. Il modo più comodo:</p>
-    <p class="small"><b>Metodo veloce (senza configurare niente):</b> da qualsiasi app tocca <b>Condividi</b> → <b>Salva su File</b> → scegli la cartella <b>LifeApp › In arrivo</b> (creala la prima volta). Poi in LifeApp: <b>Da smistare → Importa da File</b>.</p>
-    <p class="small"><b>Metodo con un tocco solo</b>: crea un Comando Rapido che salva il file al posto tuo.</p>
-    ${passo(1, `Comandi Rapidi → <b>+</b> → chiamalo ${cod(CMD_INVIA)}`)}
-    ${passo(2, "Tocca <b>ⓘ</b> in basso → attiva <b>Mostra nel foglio di condivisione</b>.")}
-    ${passo(3, "Aggiungi l'azione <b>Salva file</b>: salva <b>Input comando rapido</b>, disattiva <b>Chiedi dove salvare</b> e scegli la cartella <b>LifeApp › In arrivo</b> in iCloud Drive o Sul mio iPhone.")}
-    ${passo(4, "Aggiungi <b>Mostra notifica</b> con il testo “Salvato per LifeApp ✅”.")}
-    <p class="small muted">Quando avrai il server di casa, i file arriveranno direttamente in LifeApp, senza passare da File.</p></div></details>
-
-  <details class="card" open><summary><span class="sum-ico">💾</span><span>Backup<br><span class="small muted">${s.ultimo_backup ? "Ultimo: " + dataIt(s.ultimo_backup.slice(0, 10)) : "Mai fatto"}</span></span></summary><div class="dentro">
-    <p class="small muted">I documenti sono salvati <b>solo su questo iPhone</b>. Il backup crea un unico file con tutto (le password restano cifrate) da salvare nell'app <b>File</b> (meglio su iCloud Drive o su un computer). Ti servirà anche per spostare tutto sul server di casa.</p>
-    <button class="btn block" id="bk">💾 Crea backup e salvalo su File</button>
-    <button class="btn sec block" id="rip" style="margin-top:8px">♻️ Ripristina da un backup</button></div></details>
+  <div class="gruppo-tit">iPhone</div>
+  <div class="lista">
+    ${voceImp({ id: "cal-iphone", ico: "agenda", tit: "Calendario dell'iPhone", sub: statoCalIphone() })}
+    ${voceImp({ id: "condividi", ico: "condividi", tit: "Ricevere file da “Condividi”", sub: "Da WhatsApp, Mail, Foto, Safari" })}
+  </div>
 
   ${htmlAspetto()}
 
-  <div class="sezione"><h2>Copertine</h2></div>
-  <div class="card"><label class="switch" style="padding:0"><span>🖼️ Cerca da solo le copertine di film, serie e libri<br><span class="small muted">Invia solo il titolo a Wikipedia, Open Library e Apple Books</span></span>
-    <input type="checkbox" id="cop-auto" ${copertineAttive() ? "checked" : ""}></label></div>
+  <div class="gruppo-tit">Copertine</div>
+  <div class="lista"><label class="voce switch-voce"><div class="thumb ic">${svg("immagine")}</div><div class="corpo"><div class="tit">Copertine automatiche</div><div class="sub">Invia solo il titolo a Wikipedia, Open Library e Apple Books</div></div>
+    <span class="switch"><input type="checkbox" id="cop-auto" ${copertineAttive() ? "checked" : ""}></span></label></div>
 
-  <div class="sezione"><h2>Memoria</h2></div>
-  <div class="card"><b>${s.documenti} document${s.documenti === 1 ? "o" : "i"}</b> · ${s.uso != null ? dimensione(s.uso) + " usati" : ""}
-    ${percentuale != null ? `<div class="progresso"><div style="width:${percentuale}%"></div></div><div class="small muted" style="margin-top:6px">Spazio disponibile per LifeApp: circa ${dimensione(s.quota)}</div>` : ""}
-    <div class="small muted" style="margin-top:6px">${s.persistente ? "✅ iPhone conserverà questi dati." : "ℹ️ Installa LifeApp sulla Home e fai backup regolari: così i dati sono al sicuro."}</div></div>
+  <div class="gruppo-tit">Sicurezza</div>
+  <div class="lista">
+    ${voceImp({ href: "#/password", ico: "chiave", tit: "Le mie password" })}
+    ${voceImp({ id: "cambia", ico: "scudo", tit: "Cambia password della cassaforte" })}
+    ${voceImp({ id: "intro", ico: "info", tit: "Rivedi la presentazione" })}
+  </div>
 
-  <div class="sezione"><h2>Sicurezza</h2></div>
-  <div class="lista"><a class="voce" href="#/password"><div class="thumb">🔐</div><div class="corpo"><div class="tit">Le mie password</div></div><div class="dx">›</div></a><div class="voce" id="cambia"><div class="thumb">🔑</div><div class="corpo"><div class="tit">Cambia password della cassaforte</div></div><div class="dx">›</div></div>
-    <div class="voce" id="intro"><div class="thumb">👋</div><div class="corpo"><div class="tit">Rivedi la presentazione</div></div><div class="dx">›</div></div></div>
-
-  <div class="sezione"><h2>Server di casa</h2></div>
-  <div class="card small">Quando il computer di casa sarà pronto: crea un backup qui, apri LifeApp dal server e vai su <b>Altro → Importa backup dall'iPhone</b>. Tutto (cartelle, documenti, visite, password) verrà copiato lì.</div>
+  <div class="gruppo-tit">Server di casa</div>
+  <div class="lista">${voceImp({ id: "srv", ico: "server", tit: "Passare al server di casa", sub: "Sincronizzazione automatica con il Calendario" })}</div>
   <input type="file" id="file-backup" accept=".zip,application/zip" hidden>`;
-  collegaSezioneCal(vistaAltroLocale);
   collegaAspetto();
-  $("#cop-auto").onchange = (e) => { memo.set("copertine", e.target.checked ? null : "no"); toast(e.target.checked ? "🖼️ Copertine automatiche attive" : "Copertine automatiche spente"); };
+  $("#inst") && ($("#inst").onclick = () => guida("Installa sulla Home", passo(1, "In basso in Safari tocca <b>Condividi</b> (il quadrato con la freccia verso l'alto).")
+    + passo(2, "Scorri e tocca <b>Aggiungi alla schermata Home</b> → <b>Aggiungi</b>.") + passo(3, "Da ora apri LifeApp <b>solo dall'icona</b> sulla Home.")));
+  $("#cal-iphone").onclick = () => apriCalendarioIphone(vistaAltroLocale);
+  $("#condividi").onclick = () => guida("Ricevere file da “Condividi”", `<p class="small muted">Senza server, iPhone non permette di mandare un file direttamente dentro LifeApp. Il modo più comodo:</p>
+    <p class="small"><b>Metodo veloce:</b> da qualsiasi app tocca <b>Condividi</b> → <b>Salva su File</b> → cartella <b>LifeApp › In arrivo</b>. Poi in LifeApp: <b>Da smistare → Importa da File</b>.</p>
+    <p class="small"><b>Con un tocco solo:</b> crea un Comando Rapido che salva il file al posto tuo.</p>
+    ${passo(1, `Comandi Rapidi → <b>+</b> → chiamalo ${cod(CMD_INVIA)}`)}
+    ${passo(2, "Tocca <b>ⓘ</b> in basso → attiva <b>Mostra nel foglio di condivisione</b>.")}
+    ${passo(3, "Aggiungi l'azione <b>Salva file</b>: salva <b>Input comando rapido</b>, disattiva <b>Chiedi dove salvare</b> e scegli la cartella <b>LifeApp › In arrivo</b>.")}
+    ${passo(4, "Aggiungi <b>Mostra notifica</b> con il testo “Salvato per LifeApp”.")}`);
+  $("#srv").onclick = () => guida("Server di casa", `<p class="small">Quando il computer di casa sarà pronto: crea un backup qui, apri LifeApp dal server e vai su <b>Altro → Importa backup dall'iPhone</b>. Tutto (cartelle, documenti, appuntamenti, password) verrà copiato lì.</p>
+    <p class="small muted">Con il server gli appuntamenti arrivano da soli nel Calendario dell'iPhone e i file si possono inviare direttamente dal menu Condividi.</p>`);
+  $("#cop-auto").onchange = (e) => { memo.set("copertine", e.target.checked ? null : "no"); toast(e.target.checked ? "Copertine automatiche attive" : "Copertine automatiche spente"); };
   $("#bk").onclick = async () => {
     const v = foglio(`<h3>Preparo il backup…</h3><div class="progresso"><div style="width:70%"></div></div>`);
-    try { const f = await window.LOCALE.esportaBackup(); v.remove(); await condividiFile(f); toast("💾 Backup pronto: scegli “Salva su File”"); vistaAltroLocale(); }
+    try { const f = await window.LOCALE.esportaBackup(); v.remove(); await condividiFile(f); toast("Backup pronto: scegli “Salva su File”"); vistaAltroLocale(); }
     catch (e) { v.remove(); toast("⚠️ " + e.message); }
   };
   $("#rip").onclick = () => $("#file-backup").click();
   $("#file-backup").onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     if (!(await conferma("Ripristinare questo backup?", "Ripristina", "Tutto quello che c'è ora in LifeApp su questo iPhone verrà sostituito dal contenuto del backup."))) return;
-    try { svuotaMemoria(); const r = await window.LOCALE.ripristina(f); await caricaCartelle(); toast(`♻️ Ripristinati ${r.documenti} documenti e ${r.appuntamenti} visite`); location.hash = "#/"; }
+    try { svuotaMemoria(); const r = await window.LOCALE.ripristina(f); await caricaCartelle(); toast(`Ripristinati ${r.documenti} documenti e ${r.appuntamenti} appuntamenti`); location.hash = "#/"; }
     catch (err) { toast("⚠️ " + err.message); }
   };
   $("#cambia").onclick = () => cambiaPassword("Cambia password della cassaforte");
@@ -1875,58 +1982,60 @@ async function vistaAltroLocale() {
 }
 
 async function vistaAltroServer() {
-  const s = await api("/api/impostazioni");
+  const [s, t] = await Promise.all([api("/api/impostazioni"), testaAltro()]);
   const base = location.origin;
-  const feed = `webcal://${location.host}/calendario/${s.token_calendario}.ics`;
-  app.innerHTML = `<div class="top"><h1>Altro<small>Collega LifeApp al tuo iPhone</small></h1></div>
+  S.feedCal = `webcal://${location.host}/calendario/${s.token_calendario}.ics`;
+  app.innerHTML = `<div class="top"><h1>Altro<small>Impostazioni e collegamenti con l'iPhone</small></h1></div>
+  ${t.html}
+  <div class="al-numeri">
+    <div><small>Documenti</small><b>${s.documenti ?? "—"}</b></div>
+    <div><small>Appuntamenti in arrivo</small><b>${t.futuri}</b></div>
+    <div><small>Server</small><b>${esc(s.nome_host || "—")}</b></div>
+    <div><small>Calendario iPhone</small><b class="stato-ok">Automatico</b></div>
+  </div>
 
-  <details class="card"><summary><span class="sum-ico">📤</span><span>Invia file dal menu “Condividi”</span></summary><div class="dentro">
-    <p class="small muted">Crei una volta sola un Comando Rapido: comparirà nel menu Condividi di qualsiasi app. I file arrivano in <b>📥 Da smistare</b>.</p>
+  <div class="gruppo-tit">iPhone</div>
+  <div class="lista">
+    ${voceImp({ id: "cal-iphone", ico: "agenda", tit: "Calendario dell'iPhone", sub: "Abbonamento automatico, senza Comandi" })}
+    ${voceImp({ id: "condividi", ico: "condividi", tit: "Invia file da “Condividi”" })}
+    ${voceImp({ id: "siri", ico: "chat", tit: "“Ehi Siri, nuovo appuntamento”" })}
+    ${voceImp({ id: "inst", ico: "telefono", tit: "Installa sulla schermata Home" })}
+  </div>
+
+  ${htmlAspetto()}
+
+  <div class="gruppo-tit">Dati</div>
+  <div class="lista">
+    ${voceImp({ href: "/api/backup", attr: "download", ico: "salva", tit: "Scarica backup completo", sub: "Documenti e password (cifrate) in un file .zip" })}
+    ${voceImp({ id: "importa", ico: "ripristina", tit: "Importa backup dall'iPhone", sub: "Copia qui tutto quello che avevi sul telefono" })}
+  </div>
+  <div class="gruppo-tit">Sicurezza</div>
+  <div class="lista">
+    ${voceImp({ href: "#/password", ico: "chiave", tit: "Le mie password" })}
+    ${voceImp({ id: "cambia", ico: "scudo", tit: "Cambia password", sub: "Usata anche per cifrare la cassaforte" })}
+    ${voceImp({ id: "rig-api", ico: "ripristina", tit: "Rigenera codice per i Comandi Rapidi", freccia: false })}
+    ${voceImp({ id: "rig-cal", ico: "ripristina", tit: "Rigenera link del calendario", freccia: false })}
+    ${voceImp({ id: "esci", ico: "esci", tit: "Esci", cls: "pericolo", freccia: false })}
+  </div>
+  <div class="gruppo-nota">Dati salvati in: <span class="occhio">${esc(s.cartella_dati)}</span></div>
+  <input type="file" id="file-backup" accept=".zip,application/zip" hidden>`;
+  collegaAspetto();
+  $("#cal-iphone").onclick = () => apriCalendarioIphone(vistaAltroServer);
+  $("#condividi").onclick = () => guida("Invia file da “Condividi”", `<p class="small muted">Crei una volta sola un Comando Rapido: comparirà nel menu Condividi di qualsiasi app. I file arrivano in <b>Da smistare</b>.</p>
     ${passo(1, `Apri <b>Comandi Rapidi</b> → <b>+</b> → chiamalo ${cod(CMD_INVIA)}`)}
     ${passo(2, "Tocca <b>ⓘ</b> e attiva <b>Mostra nel foglio di condivisione</b>.")}
     ${passo(3, `Aggiungi <b>Ottieni contenuti dell'URL</b> con questo URL:${cod(base + "/api/documenti")}`)}
     ${passo(4, `<b>Mostra di più</b>: Metodo <b>POST</b>. In <b>Intestazioni</b> aggiungi chiave <b>X-Token</b> con valore:${cod(s.token_api)}`)}
     ${passo(5, "Corpo richiesta: <b>Modulo</b>. Aggiungi un campo <b>File</b> con chiave <b>file</b> e valore <b>Input comando rapido</b>.")}
-    ${passo(6, "Aggiungi <b>Mostra notifica</b>: “Salvato in LifeApp ✅”.")}</div></details>
-
-  ${sezioneCal()}
-
-  <details class="card"><summary><span class="sum-ico">🔄</span><span>Calendario sempre aggiornato (abbonamento)</span></summary><div class="dentro">
-    <p class="small muted">In alternativa al comando: l'iPhone si abbona al calendario di LifeApp e scarica da solo visite e scadenze ogni 15 minuti (funziona quando sei sulla rete di casa).</p>
-    <a class="btn block" href="${feed}">📲 Abbonati al calendario</a>${cod(feed)}</div></details>
-
-  <details class="card"><summary><span class="sum-ico">🎙️</span><span>“Ehi Siri, nuova visita”</span></summary><div class="dentro">
-    ${passo(1, "Comandi Rapidi → <b>+</b> → chiamalo <b>Nuova visita</b>.")}
+    ${passo(6, "Aggiungi <b>Mostra notifica</b>: “Salvato in LifeApp”.")}`);
+  $("#siri").onclick = () => guida("“Ehi Siri, nuovo appuntamento”", `${passo(1, "Comandi Rapidi → <b>+</b> → chiamalo <b>Nuovo appuntamento</b>.")}
     ${passo(2, "Azione <b>Dettare testo</b> (Italiano).")}
     ${passo(3, `Azione <b>Ottieni contenuti dell'URL</b>: ${cod(base + "/api/appuntamenti/rapido")} Metodo <b>POST</b>, intestazione <b>X-Token</b> = ${cod(s.token_api)} Corpo <b>JSON</b>: chiave <b>testo</b> = <i>Testo dettato</i>.`)}
-    ${passo(4, "Azione <b>Aggiungi nuovo evento</b> con le chiavi <b>titolo</b>, <b>inizio</b>, <b>fine</b>, <b>luogo</b> del risultato (come per il calendario).")}
-    ${passo(5, "Azione <b>Pronuncia testo</b> con la chiave <b>frase</b>.")}</div></details>
-
-  <details class="card"><summary><span class="sum-ico">📱</span><span>Installa sulla schermata Home</span></summary><div class="dentro">
-    ${passo(1, "Apri con <b>Safari</b> sull'iPhone uno di questi indirizzi:" + s.indirizzi.map((i) => cod(i)).join(""))}
-    ${passo(2, "Tocca <b>Condividi</b> → <b>Aggiungi alla schermata Home</b>.")}</div></details>
-
-  ${htmlAspetto()}
-
-  <div class="sezione"><h2>Dati</h2></div>
-  <div class="lista">
-    <a class="voce" href="/api/backup" download><div class="thumb">💾</div><div class="corpo"><div class="tit">Scarica backup completo</div><div class="sub">Documenti e password (cifrate) in un file .zip</div></div><div class="dx">›</div></a>
-    <div class="voce" id="importa"><div class="thumb">📲</div><div class="corpo"><div class="tit">Importa backup dall'iPhone</div><div class="sub">Copia qui tutto quello che avevi salvato sul telefono</div></div><div class="dx">›</div></div>
-  </div>
-  <div class="sezione"><h2>Sicurezza</h2></div>
-  <div class="lista">
-    <a class="voce" href="#/password"><div class="thumb">🔐</div><div class="corpo"><div class="tit">Le mie password</div></div><div class="dx">›</div></a>
-    <div class="voce" id="cambia"><div class="thumb">🔑</div><div class="corpo"><div class="tit">Cambia password</div><div class="sub">Usata anche per cifrare la cassaforte</div></div><div class="dx">›</div></div>
-    <div class="voce" id="rig-api"><div class="thumb">♻️</div><div class="corpo"><div class="tit">Rigenera codice per i Comandi Rapidi</div></div></div>
-    <div class="voce" id="rig-cal"><div class="thumb">♻️</div><div class="corpo"><div class="tit">Rigenera link del calendario</div></div></div>
-    <div class="voce" id="esci"><div class="thumb">🚪</div><div class="corpo"><div class="tit" style="color:var(--danger)">Esci</div></div></div>
-  </div>
-  <p class="small muted" style="margin:18px 4px">Server: <b>${esc(s.nome_host)}</b><br>Dati salvati in: <span class="occhio">${esc(s.cartella_dati)}</span></p>
-  <input type="file" id="file-backup" accept=".zip,application/zip" hidden>`;
-  collegaSezioneCal(vistaAltroServer);
-  collegaAspetto();
+    ${passo(4, "Azione <b>Pronuncia testo</b> con la chiave <b>frase</b> del risultato.")}
+    <p class="small muted">Con l'abbonamento al calendario l'appuntamento comparirà da solo nel Calendario dell'iPhone.</p>`);
+  $("#inst").onclick = () => guida("Installa sulla Home", passo(1, "Apri con <b>Safari</b> sull'iPhone uno di questi indirizzi:" + (s.indirizzi || []).map((i) => cod(i)).join("")) + passo(2, "Tocca <b>Condividi</b> → <b>Aggiungi alla schermata Home</b>."));
   $("#esci").onclick = async () => { await api("/api/esci", { method: "POST" }); location.reload(); };
-  const rig = async (q, msg) => { if (!(await conferma(msg, "Rigenera"))) return; await api("/api/impostazioni/rigenera/" + q, { method: "POST" }); toast("♻️ Fatto: aggiorna i Comandi Rapidi"); vistaAltroServer(); };
+  const rig = async (q, msg) => { if (!(await conferma(msg, "Rigenera"))) return; await api("/api/impostazioni/rigenera/" + q, { method: "POST" }); toast("Fatto: aggiorna i Comandi Rapidi"); vistaAltroServer(); };
   $("#rig-api").onclick = () => rig("token_api", "Rigenerare il codice? I Comandi Rapidi esistenti smetteranno di funzionare.");
   $("#rig-cal").onclick = () => rig("token_calendario", "Rigenerare il link? Il calendario in abbonamento smetterà di aggiornarsi.");
   $("#cambia").onclick = () => cambiaPassword("Cambia password");
@@ -1942,7 +2051,7 @@ async function vistaAltroServer() {
       const r = await fetch("/api/importa", { method: "POST", body: fd, credentials: "same-origin" });
       const d = await r.json(); v.remove();
       if (!r.ok) throw new Error(d.errore || "Errore");
-      await caricaCartelle(); toast(`✅ Importati ${d.documenti} documenti, ${d.appuntamenti} visite, ${d.password} password`, 4500);
+      await caricaCartelle(); toast(`Importati ${d.documenti} documenti, ${d.appuntamenti} appuntamenti, ${d.password} password`, 4500);
     } catch (err) { v.remove(); toast("⚠️ " + err.message); }
   };
 }
@@ -2136,14 +2245,14 @@ function graficoEsercizio(el, g, m = "forza") {
     ...(m === "volume" ? { ...iv, yMin: 0, tickY: iv.tickY.filter((t) => t >= 0).length > 1 ? [0, ...iv.tickY.filter((t) => t > 0)] : iv.tickY } : iv),
     formato: fmt, titoloTabella: "Vedi i numeri in tabella" });
 }
-const htmlMisure = (id, attiva = "forza") => `<div class="misure" id="${id}">${Object.entries(MISURE_ES).map(([k, [ico, n]]) => `<button type="button" class="${k === attiva ? "on" : ""}" data-m="${k}">${ico} ${n}</button>`).join("")}</div>`;
+const htmlMisure = (id, attiva = "forza") => `<div class="misure" id="${id}">${Object.entries(MISURE_ES).map(([k, [ico, n]]) => `<button type="button" class="${k === attiva ? "on" : ""}" data-m="${k}">${n}</button>`).join("")}</div>`;
 
 function bmi(peso, altezza) {
   if (!peso || !altezza) return null;
   const v = peso / Math.pow(altezza / 100, 2);
   return { v, etichetta: v < 18.5 ? "sottopeso" : v < 25 ? "normopeso" : v < 30 ? "sovrappeso" : "obesità" };
 }
-const ultimoPeso = (pesi) => pesi.slice().sort((a, b) => (b.data || "").localeCompare(a.data || "") || b.id - a.id)[0];
+const ultimoPeso = (pesi) => pesi.filter((x) => x.extra?.peso).sort((a, b) => (b.data || "").localeCompare(a.data || "") || b.id - a.id)[0];
 function scintilla(valori) {   // minigrafico della tendenza, nel colore della serie 1
   if (valori.length < 2) return "";
   const w = 84, h = 28, lo = Math.min(...valori), hi = Math.max(...valori), r = hi - lo || 1;
@@ -2159,27 +2268,50 @@ function intervalloY(valori) {   // asse con valori "tondi" (es. 70 · 80 · 90 
   return { yMin: lo, yMax: hi, tickY };
 }
 
+/* i numeri della settimana e le ultime 8 settimane */
+function statSettimane(giorni) {
+  const l0 = lunedi(oggiIso()), sett = [];
+  for (let w = 7; w >= 0; w--) {
+    const da = piuGiorni(l0, -7 * w), a = piuGiorni(da, 6), g = giorni.filter((d) => d.data >= da && d.data <= a);
+    sett.push({ da, n: g.length, serie: g.reduce((t, d) => t + d.serie, 0), volume: g.reduce((t, d) => t + d.volume, 0) });
+  }
+  return sett;
+}
+const tonnellate = (kg) => (kg >= 1000 ? (Math.round(kg / 100) / 10).toLocaleString("it-IT") + " t" : Math.round(kg).toLocaleString("it-IT") + " kg");
 async function vistaPalestra() {
-  const [allen, pesi, prof, corse] = await Promise.all([api("/api/diario?tipo=allenamento"), api("/api/diario?tipo=peso"), api("/api/profilo"), api("/api/diario?tipo=corsa")]);
-  const stC = corse.length ? statCorse(corse) : null, ultC = stC?.l[stC.n - 1];
-  const esercizi = raggruppaEsercizi(allen), esPrimo = Math.max(0, esercizi.findIndex((g) => g.giorni.length > 1)), giorni = giorniAllenamento(allen), pAtt = ultimoPeso(pesi), alt = +prof.altezza || null, b = bmi(pAtt?.extra?.peso, alt);
+  const allen = await api("/api/diario?tipo=allenamento");
+  const esercizi = raggruppaEsercizi(allen), esPrimo = Math.max(0, esercizi.findIndex((g) => g.giorni.length > 1)), giorni = giorniAllenamento(allen);
+  const sett = statSettimane(giorni), ora = sett[sett.length - 1], maxN = Math.max(1, ...sett.map((x) => x.n));
+  const bozza = leggiSessione();
+  const record = esercizi.filter((g) => !g.corpoLibero).map((g) => { const d = g.giorni.find((x) => x.forza === g.record); return { g, d }; })
+    .sort((a, b) => b.d.data.localeCompare(a.d.data)).slice(0, 5);
   app.innerHTML = htmlTestaPalestra("palestra", "Pesi, corsa e corpo") + `
-    <button class="btn block" id="nuovo-es" style="margin:4px 0 6px">➕ Registra un esercizio</button>
-    ${esercizi.length ? `<div class="grafico-card"><div class="g-tit">📈 Andamento per esercizio</div>
+    ${bozza ? `<div class="p-in-corso"><div><b>Allenamento in corso</b><small>${bozza.esercizi.length} eserciz${bozza.esercizi.length === 1 ? "io" : "i"} · iniziato alle ${new Date(bozza.inizio).toTimeString().slice(0, 5)}</small></div><a class="btn" href="#/sessione">Riprendi</a></div>`
+      : `<div class="p-avvio"><button class="btn block" id="inizia">Inizia allenamento</button><button class="btn sec block" id="nuovo-es">Registra un singolo esercizio</button></div>`}
+    <div class="sezione"><h2>Questa settimana</h2><a href="#/allenamento">Storico</a></div>
+    <div class="p-sett con-barre"><div><small>Allenamenti</small><b>${ora.n}</b></div><div><small>Serie</small><b>${ora.serie}</b></div><div><small>Volume</small><b>${ora.volume ? tonnellate(ora.volume) : "—"}</b></div></div>
+    <div class="p-barre" aria-label="Allenamenti nelle ultime 8 settimane">${sett.map((x, k) => `<i class="${k === sett.length - 1 ? "ora" : ""}" style="height:${Math.round((x.n / maxN) * 100)}%" title="${x.n}"></i>`).join("")}</div>
+    <div class="p-barre-et"><span>8 settimane fa</span><span>questa</span></div>
+    ${esercizi.length ? `<div class="sezione"><h2>Andamento</h2></div><div class="grafico-card">
       <div class="pronti scorri" id="es-scelta">${esercizi.map((g, i) => `<button type="button" class="chip ${i === esPrimo ? "on" : ""}" data-es="${i}">${esc(g.nome)}</button>`).join("")}</div>
       ${htmlMisure("es-misura")}
       <div id="g-es"></div><details class="spiega-forma"><summary>Cosa misurano?</summary><p>${SPIEGA_MISURE(false)}</p></details></div>
-      <div class="sezione"><h2>🗓️ Allenamenti</h2>${giorni.length > 4 ? `<a href="#/allenamento">Tutti (${giorni.length}) ›</a>` : `<span class="muted small">${giorni.length}</span>`}</div>
-      <div class="lista" id="allenamenti">${giorni.slice(0, 4).map(htmlGiorno).join("")}</div>` : ""}
-    ${esercizi.length ? `<div class="sezione"><h2>I miei esercizi</h2><span class="muted small">${esercizi.length}</span></div>
-      <div class="esercizi">${esercizi.map((g, i) => { const u = extraGiorno(g.ultimoG);
+      ${record.length ? `<div class="sezione"><h2>Record personali</h2></div><div class="lista">${record.map(({ g, d }, k) => {
+        const recente = giorniA(d.data) >= -14;
+        return `<a class="voce record" href="#/palestra/${encodeURIComponent(g.nome)}"><span class="rc-medaglia ${recente ? "oro" : ""}">${k + 1}</span><div class="corpo"><div class="tit">${esc(g.nome)}</div>
+          <div class="sub">${kgCorto(d.best.kg)} kg × ${d.best.reps} · ${dataIt(d.data).replace(/ \d{4}$/, "")}${recente ? " · nuovo" : ""}</div></div><span class="rc-n"><b>${kgTesto(g.record)}</b><small>massimale stimato</small></span></a>`; }).join("")}</div>` : ""}
+      <div class="sezione"><h2>Ultimi allenamenti</h2>${giorni.length > 4 ? `<a href="#/allenamento">Tutti (${giorni.length})</a>` : ""}</div>
+      <div class="lista" id="allenamenti">${giorni.slice(0, 4).map(htmlGiorno).join("")}</div>
+      <div class="sezione"><h2>I miei esercizi</h2><span class="muted small">${esercizi.length}</span></div>
+      <div class="esercizi">${esercizi.map((g) => { const u = extraGiorno(g.ultimoG);
         return `<a class="esercizio" href="#/palestra/${encodeURIComponent(g.nome)}">
-          <div class="es-testa"><b>${esc(g.nome)}</b>${g.giorni.length > 1 ? `<span class="tag ${g.progresso >= 0 ? "ok" : "danger"}">${g.progresso >= 0 ? "▲" : "▼"} ${Math.abs(Math.round(g.progresso))}%</span>` : ""}</div>
-          <div class="es-ultima">${testoSerie(u)}</div>
-          <div class="es-piede"><span class="muted small">${g.corpoLibero ? "Record" : "Forza stimata"}: <b>${valoreForza(u.kg, g.corpoLibero ? g.record : g.forze[g.forze.length - 1])}</b><br>${g.giorni.length} allenament${g.giorni.length === 1 ? "o" : "i"} · ${dataIt(g.ultimoG.data).replace(/ \d{4}$/, "")}</span>${scintilla(g.forze)}</div></a>`; }).join("")}</div>`
-      : `<div class="vuoto"><span class="big">🏋️</span>Nessun esercizio ancora.<br>Tocca <b>Registra un esercizio</b> per segnare carichi e ripetizioni.</div>`}`;
+          <div class="es-testa"><b>${esc(g.nome)}</b><span class="es-ultima">${testoSerie(u)} · ${dataIt(g.ultimoG.data).replace(/ \d{4}$/, "")}</span></div>
+          ${scintilla(g.forze)}
+          <div class="es-piede"><b>${valoreForza(u.kg, g.corpoLibero ? g.record : g.forze[g.forze.length - 1])}</b>${g.giorni.length > 1 ? `<span class="tag ${g.progresso >= 0 ? "ok" : "danger"}">${g.progresso >= 0 ? "+" : "−"}${Math.abs(Math.round(g.progresso))}%</span>` : `<span class="muted small">1 volta</span>`}</div></a>`; }).join("")}</div>`
+      : `<div class="vuoto">Nessun esercizio ancora.<br>Tocca <b>Inizia allenamento</b>: per ogni esercizio vedrai i carichi dell'ultima volta.</div>`}`;
   const ric = () => vistaPalestra();
-  $("#nuovo-es").onclick = () => registraEsercizio(null, ric);
+  $("#inizia") && ($("#inizia").onclick = () => { scriviSessione({ inizio: Date.now(), esercizi: [] }); location.hash = "#/sessione"; });
+  $("#nuovo-es") && ($("#nuovo-es").onclick = () => registraEsercizio(null, ric));
   if ($("#g-es")) {
     let scelto = esPrimo, misura = memo.get("misura-es") || "forza";
     const disegna = () => { $$("#es-misura button").forEach((x) => x.classList.toggle("on", x.dataset.m === misura)); graficoEsercizio($("#g-es"), esercizi[scelto], misura); };
@@ -2187,6 +2319,117 @@ async function vistaPalestra() {
     $("#es-misura").onclick = (e) => { const b = e.target.closest("[data-m]"); if (!b) return; misura = b.dataset.m; memo.set("misura-es", misura); disegna(); };
     disegna();
   }
+}
+
+/* ------------------------------------------------------------------ allenamento dal vivo, come un'app da palestra */
+const RECUPERO_STD = 90;
+const leggiSessione = () => { try { return JSON.parse(memo.get("sessione") || "null"); } catch { return null; } };
+const scriviSessione = (b) => memo.set("sessione", b ? JSON.stringify(b) : null);
+let timerSess = null, timerRec = null;
+function fermaTimerSessione() { clearInterval(timerSess); clearInterval(timerRec); timerSess = timerRec = null; $(".sess-recupero")?.remove(); }
+const durataTesto = (ms) => { const m = Math.floor(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)} h ${d2(m % 60)}` : `${m} min`; };
+const cronometro = (sec) => `${Math.floor(sec / 60)}:${d2(sec % 60)}`;
+async function vistaSessione() {
+  let b = leggiSessione();
+  if (!b) { location.hash = "#/palestra"; return; }
+  const allen = await api("/api/diario?tipo=allenamento"), gruppi = raggruppaEsercizi(allen);
+  const storia = (nome) => gruppi.find((g) => chiaveEs(g.nome) === chiaveEs(nome));
+  const salva = () => scriviSessione(b);
+  const disegna = () => {
+    app.innerHTML = `<div class="sess-testa"><h1>Allenamento<small id="sess-tempo">${durataTesto(Date.now() - b.inizio)}</small></h1><button class="btn small" id="sess-fine">Fine</button></div>
+      <div id="sess-lista">${b.esercizi.map((e, i) => {
+        const g = storia(e.nome), ult = g?.ultimoG, prec = ult ? ult.set : [];
+        return `<div class="sess-es" data-i="${i}"><div class="sess-es-testa"><b>${esc(e.nome)}</b><button type="button" data-togli-es="${i}" aria-label="Togli ${esc(e.nome)}">✕</button></div>
+          <div class="sess-ultima">${ult ? `Ultima volta, ${dataIt(ult.data).replace(/ \d{4}$/, "")}: ${testoSerie(extraGiorno(ult))}${g.corpoLibero ? "" : ` · record ${kgTesto(g.record)}`}` : "Prima volta: nessun carico precedente"}</div>
+          <div class="sess-intest"><span>Serie</span><span>Precedente</span><span>Kg</span><span>Rip.</span><span></span></div>
+          ${e.set.map((x, k) => { const pr = prec[k] || prec[prec.length - 1];
+            return `<div class="sess-riga ${x.fatto ? "fatta" : ""}" data-k="${k}"><span class="sess-n">${k + 1}</span><span class="sess-prec">${pr ? (pr.kg ? `${kgCorto(pr.kg)} × ${pr.reps}` : `${pr.reps} rip.`) : "—"}</span>
+              <input type="number" inputmode="decimal" step="0.5" min="0" data-c="kg" value="${x.kg ?? ""}" placeholder="${pr ? kgCorto(pr.kg || 0) : "kg"}" aria-label="Kg serie ${k + 1}">
+              <input type="number" inputmode="numeric" min="0" data-c="reps" value="${x.reps ?? ""}" placeholder="${pr ? pr.reps : "rip"}" aria-label="Ripetizioni serie ${k + 1}">
+              <button type="button" class="sess-ok" data-ok="${k}" aria-label="Serie fatta">✓</button></div>`; }).join("")}
+          <button type="button" class="sess-piu" data-piu="${i}">+ Aggiungi serie</button></div>`;
+      }).join("") || `<div class="sess-vuota">Aggiungi il primo esercizio: per ognuno vedrai i carichi dell'ultima volta.</div>`}</div>
+      <button class="btn block" id="sess-agg">Aggiungi esercizio</button>
+      <button class="link-btn" id="sess-annulla" style="display:block;margin:16px auto;color:var(--danger)">Annulla allenamento</button>`;
+  };
+  const recupero = (sec = RECUPERO_STD) => {
+    clearInterval(timerRec); $(".sess-recupero")?.remove();
+    let resta = sec;
+    const el = document.createElement("div"); el.className = "sess-recupero";
+    const agg = () => { el.innerHTML = `<span>Recupero ${cronometro(resta)}</span><button type="button" data-r="+15">+15 s</button><button type="button" data-r="stop">Salta</button>`; };
+    agg(); document.body.appendChild(el);
+    el.onclick = (e) => { const r = e.target.closest("[data-r]")?.dataset.r; if (r === "stop") { clearInterval(timerRec); el.remove(); } else if (r) { resta += 15; agg(); } };
+    timerRec = setInterval(() => { resta--; if (resta <= 0) { clearInterval(timerRec); el.remove(); navigator.vibrate?.([200, 100, 200]); toast("Recupero finito: prossima serie"); } else agg(); }, 1000);
+  };
+  const aggiungiEs = () => {
+    const nomi = gruppi.map((g) => g.nome).filter((n) => !b.esercizi.some((e) => chiaveEs(e.nome) === chiaveEs(n)));
+    const v = foglio(`<h3>Aggiungi esercizio ${xBtn}</h3><label class="campo"><span>Cerca o scrivi un nuovo esercizio</span><input type="text" id="se-q" placeholder="Es. Panca piana" autocomplete="off"></label>
+      <div class="lista" id="se-l"></div>`);
+    const q = $("#se-q", v), l = $("#se-l", v);
+    const mostra = () => {
+      const t = q.value.trim(), f = nomi.filter((n) => chiaveEs(n).includes(chiaveEs(t)));
+      l.innerHTML = (t && !gruppi.some((g) => chiaveEs(g.nome) === chiaveEs(t)) ? `<div class="voce" data-nome="${esc(t)}"><div class="corpo"><div class="tit">Nuovo: “${esc(t)}”</div></div><div class="dx">+</div></div>` : "")
+        + f.map((n) => { const g = storia(n); return `<div class="voce" data-nome="${esc(n)}"><div class="corpo"><div class="tit">${esc(n)}</div><div class="sub">Ultima volta: ${testoSerie(extraGiorno(g.ultimoG))}</div></div><div class="dx">+</div></div>`; }).join("");
+    };
+    q.oninput = mostra; mostra();
+    l.onclick = (e) => {
+      const x = e.target.closest("[data-nome]"); if (!x) return;
+      const g = storia(x.dataset.nome), n = g ? Math.min(g.ultimoG.set.length, 8) : 3;
+      b.esercizi.push({ nome: g ? g.nome : x.dataset.nome, set: Array.from({ length: n }, () => ({})) }); salva(); v.chiudi(); disegna();
+    };
+    setTimeout(() => q.focus(), 80);
+  };
+  const fine = async () => {
+    const fatti = b.esercizi.map((e) => ({ nome: e.nome, set: e.set.filter((x) => x.fatto && +x.reps > 0).map((x) => ({ kg: +x.kg || 0, reps: +x.reps })) })).filter((e) => e.set.length);
+    if (!fatti.length) {
+      if (await conferma("Nessuna serie completata", "Chiudi senza salvare", "Segna le serie fatte con ✓. Vuoi chiudere l'allenamento senza salvare niente?")) { scriviSessione(null); fermaTimerSessione(); location.hash = "#/palestra"; }
+      return;
+    }
+    const data = isoLocale(new Date(b.inizio)), nuoviRecord = [];
+    let volume = 0, serie = 0;
+    for (const e of fatti) {
+      const best = e.set.reduce((a, x) => (forzaStimata(x.kg, x.reps) > forzaStimata(a.kg, a.reps) ? x : a));
+      const g = storia(e.nome); if (g && !g.corpoLibero && best.kg > 0 && forzaStimata(best.kg, best.reps) > g.record + 0.05) nuoviRecord.push({ nome: e.nome, f: forzaStimata(best.kg, best.reps), prima: g.record });
+      volume += e.set.reduce((t, x) => t + x.kg * x.reps, 0); serie += e.set.length;
+      await api("/api/diario", { method: "POST", json: { tipo: "allenamento", titolo: e.nome, data, commento: "",
+        extra: e.set.length > 1 ? { kg: best.kg, reps: best.reps, serie: e.set.length, set: e.set } : { kg: best.kg, reps: best.reps, serie: null } } });
+    }
+    const durata = Date.now() - b.inizio;
+    scriviSessione(null); fermaTimerSessione();
+    foglio(`<h3>Allenamento salvato ${xBtn}</h3>
+      <div class="riep-sess"><div><small>Durata</small><b>${durataTesto(durata)}</b></div><div><small>Serie</small><b>${serie}</b></div><div><small>Volume</small><b>${tonnellate(volume)}</b></div></div>
+      ${nuoviRecord.length ? `<div class="gruppo-tit" style="margin-left:2px">Nuovi record</div><div class="lista">${nuoviRecord.map((r) => `<div class="voce dato record"><span class="rc-medaglia oro">★</span><div class="corpo"><div class="tit">${esc(r.nome)}</div><div class="sub">prima ${kgTesto(r.prima)}</div></div><span class="rc-n"><b>${kgTesto(r.f)}</b><small>massimale stimato</small></span></div>`).join("")}</div>` : ""}
+      <div class="lista" style="margin-top:12px">${fatti.map((e) => `<div class="voce dato"><div class="corpo"><div class="tit">${esc(e.nome)}</div><div class="sub">${testoSerie({ set: e.set, kg: e.set[0].kg, reps: e.set[0].reps })}</div></div></div>`).join("")}</div>
+      <button class="btn block" data-chiudi style="margin-top:14px">Fatto</button>`, { onClose: () => { if (location.hash === "#/sessione") location.hash = "#/palestra"; } });
+  };
+  disegna();
+  clearInterval(timerSess);
+  timerSess = setInterval(() => { const t = $("#sess-tempo"); if (!t) { clearInterval(timerSess); return; } t.textContent = durataTesto(Date.now() - b.inizio); }, 15000);
+  app.oninput = (e) => {
+    const inp = e.target.closest("[data-c]"); if (!inp) return;
+    const i = +inp.closest("[data-i]").dataset.i, k = +inp.closest("[data-k]").dataset.k;
+    b.esercizi[i].set[k][inp.dataset.c] = inp.value === "" ? null : +inp.value; salva();
+  };
+  app.onclick = async (e) => {
+    if (!$("#sess-lista")) return;
+    const t = e.target;
+    if (t.closest("#sess-agg")) return aggiungiEs();
+    if (t.closest("#sess-fine")) return fine();
+    if (t.closest("#sess-annulla")) { if (await conferma("Annullare l'allenamento?", "Annulla allenamento", "Le serie segnate qui non verranno salvate.")) { scriviSessione(null); fermaTimerSessione(); location.hash = "#/palestra"; } return; }
+    const te = t.closest("[data-togli-es]"); if (te) { b.esercizi.splice(+te.dataset.togliEs, 1); salva(); disegna(); return; }
+    const piu = t.closest("[data-piu]"); if (piu) { const es = b.esercizi[+piu.dataset.piu], u = es.set[es.set.length - 1] || {}; es.set.push({ kg: u.kg ?? null }); salva(); disegna(); return; }
+    const ok = t.closest("[data-ok]");
+    if (ok) {
+      const riga = ok.closest("[data-k]"), i = +ok.closest("[data-i]").dataset.i, k = +riga.dataset.k, x = b.esercizi[i].set[k];
+      if (!x.fatto) {   // se i campi sono vuoti, valgono i numeri dell'ultima volta (quelli in grigio)
+        const kgI = $("[data-c=kg]", riga), rI = $("[data-c=reps]", riga);
+        if (x.kg == null && kgI.placeholder && !isNaN(parseFloat(kgI.placeholder.replace(",", ".")))) x.kg = parseFloat(kgI.placeholder.replace(",", "."));
+        if (x.reps == null && rI.placeholder && !isNaN(+rI.placeholder)) x.reps = +rI.placeholder;
+        if (!(x.reps > 0)) { toast("Scrivi le ripetizioni"); rI.focus(); return; }
+        x.fatto = true; salva(); disegna(); recupero();
+      } else { x.fatto = false; salva(); disegna(); }
+    }
+  };
 }
 
 async function vistaEsercizio(nome) {
@@ -2254,28 +2497,40 @@ async function vistaAllenamento(data) {
 }
 
 async function registraEsercizio(nome, dopo, voce, dataPre = null) {
-  const nomi = raggruppaEsercizi(await api("/api/diario?tipo=allenamento")).map((g) => g.nome);
+  const gruppi = raggruppaEsercizi(await api("/api/diario?tipo=allenamento")), nomi = gruppi.map((g) => g.nome);
   const e = voce?.extra || {};
-  const v = foglio(`<h3>🏋️ ${voce ? "Modifica" : "Registra un esercizio"} ${xBtn}</h3><form id="fe">
+  const v = foglio(`<h3>${voce ? "Modifica" : "Registra un esercizio"} ${xBtn}</h3><form id="fe">
     <label class="campo"><span>Esercizio</span><input type="text" name="titolo" list="nomi-es" value="${esc(nome || "")}" required placeholder="Es. Panca piana, Squat, Trazioni"></label>
     <datalist id="nomi-es">${nomi.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
     ${!nome && nomi.length ? `<div class="pronti" style="margin:-4px 0 12px">${nomi.slice(0, 8).map((n) => `<button type="button" class="chip" data-n="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : ""}
+    <div class="precedenti" id="prec" aria-live="polite"></div>
     <div class="serie-intest"><span></span><span>Carico (kg)</span><span>Ripetizioni</span><span></span></div>
     <div id="righe-serie"></div>
-    <button type="button" class="btn sec block" id="piu-serie" style="margin:2px 0 10px">➕ Aggiungi serie</button>
+    <button type="button" class="btn sec block" id="piu-serie" style="margin:2px 0 10px">Aggiungi serie</button>
     <div class="anteprima-forza" id="ant-forza"></div>
     <label class="campo"><span>Data</span><input type="date" name="data" value="${esc(voce?.data || dataPre || oggiIso())}"></label>
     <label class="campo"><span>Note <i class="muted">(facoltativo)</i></span><input type="text" name="commento" value="${esc(voce?.commento || "")}" placeholder="Es. con fermo al petto, presa stretta…"></label>
     <button class="btn block">Salva</button>
-    ${voce ? `<button type="button" class="btn danger block" id="del-es" style="margin-top:8px">🗑️ Elimina</button>` : ""}</form>`);
+    ${voce ? `<button type="button" class="btn danger block" id="del-es" style="margin-top:8px">Elimina</button>` : ""}</form>`);
   const f = $("#fe", v), box = $("#righe-serie", v);
+  /* i carichi delle volte precedenti, solo da leggere */
+  const precedenti = () => {
+    const g = gruppi.find((x) => chiaveEs(x.nome) === chiaveEs(f.titolo.value || ""));
+    const giorni = g ? g.giorni.filter((d) => !voce || !d.voci.some((x) => x.id === voce.id)).slice().reverse() : [];
+    if (!giorni.length) { $("#prec", v).innerHTML = ""; return; }
+    const [u, ...altri] = giorni;
+    $("#prec", v).innerHTML = `<div class="prec-testa"><b>Ultima volta</b><span>${dataIt(u.data)}${g.corpoLibero ? "" : ` · record ${kgTesto(g.record)}`}</span></div>
+      <div class="prec-serie">${u.set.map((x) => `<span>${x.kg ? `${kgCorto(x.kg)} × ${x.reps}` : `${x.reps} rip.`}</span>`).join("")}</div>
+      ${altri.length ? `<div class="prec-altre">${altri.slice(0, 3).map((d) => `<div><span>${dataIt(d.data).replace(/ \d{4}$/, "")}</span><b>${testoSerie(extraGiorno(d))}</b></div>`).join("")}</div>` : ""}`;
+  };
+  f.titolo.addEventListener("input", precedenti);
   const leggi = () => $$(".riga-serie", box).map((r) => ({ kg: parseFloat($("[name=kg]", r).value) || 0, reps: parseInt($("[name=reps]", r).value, 10) || 0 }));
   const anteprima = () => {
     const s = leggi().filter((x) => x.reps > 0);
     $$(".riga-serie", box).forEach((r, i) => { $(".n-serie", r).textContent = i + 1; $(".togli", r).hidden = $$(".riga-serie", box).length < 2; });
     if (!s.length) { $("#ant-forza", v).innerHTML = ""; return; }
     const best = s.reduce((a, x) => (forzaStimata(x.kg, x.reps) > forzaStimata(a.kg, a.reps) ? x : a));
-    $("#ant-forza", v).innerHTML = best.kg > 0 ? `💪 Forza stimata: <b>${kgTesto(forzaStimata(best.kg, best.reps))}</b> <span class="muted">(${s.length > 1 ? `dalla serie migliore, ${kgCorto(best.kg)} kg × ${best.reps}` : "il peso che potresti sollevare una volta"})</span>` : `💪 Esercizio a corpo libero: conto le ripetizioni`;
+    $("#ant-forza", v).innerHTML = best.kg > 0 ? `Forza stimata: <b>${kgTesto(forzaStimata(best.kg, best.reps))}</b> <span class="muted">(${s.length > 1 ? `dalla serie migliore, ${kgCorto(best.kg)} kg × ${best.reps}` : "il peso che potresti sollevare una volta"})</span>` : `Esercizio a corpo libero: conto le ripetizioni`;
   };
   const riga = (s = {}) => {
     box.insertAdjacentHTML("beforeend", `<div class="riga-serie"><span class="n-serie"></span>
@@ -2288,9 +2543,9 @@ async function registraEsercizio(nome, dopo, voce, dataPre = null) {
     return r;
   };
   const iniziali = voce ? (Array.isArray(e.set) && e.set.length ? e.set : Array.from({ length: Math.min(e.serie || 1, 20) }, () => ({ kg: e.kg, reps: e.reps }))) : [{}];
-  iniziali.forEach((s) => riga(s)); anteprima();
+  iniziali.forEach((s) => riga(s)); anteprima(); precedenti();
   $("#piu-serie", v).onclick = () => { const s = leggi(), u = s[s.length - 1] || {}; const r = riga({ kg: u.kg || "", reps: u.reps || "" }); anteprima(); $("[name=kg]", r).focus(); $("[name=kg]", r).select?.(); };
-  $$(".pronti [data-n]", v).forEach((b) => (b.onclick = () => { f.titolo.value = b.dataset.n; $("[name=kg]", box).focus(); }));
+  $$(".pronti [data-n]", v).forEach((b) => (b.onclick = () => { f.titolo.value = b.dataset.n; precedenti(); $("[name=kg]", box).focus(); }));
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     const d = { titolo: f.titolo.value, data: f.data.value, commento: f.commento.value };
@@ -2300,7 +2555,7 @@ async function registraEsercizio(nome, dopo, voce, dataPre = null) {
     const best = set.reduce((a, x) => (forzaStimata(x.kg, x.reps) > forzaStimata(a.kg, a.reps) ? x : a));
     const dati = { tipo: "allenamento", titolo: esistente || d.titolo.trim(), data: d.data || oggiIso(), commento: d.commento,
       extra: set.length > 1 ? { kg: best.kg, reps: best.reps, serie: set.length, set } : { kg: best.kg, reps: best.reps, serie: null } };
-    try { await api(voce ? `/api/diario/${voce.id}` : "/api/diario", { method: voce ? "PUT" : "POST", json: voce ? { ...voce, ...dati } : dati }); v.chiudi(); toast("💪 Salvato"); if (dopo) dopo(); }
+    try { await api(voce ? `/api/diario/${voce.id}` : "/api/diario", { method: voce ? "PUT" : "POST", json: voce ? { ...voce, ...dati } : dati }); v.chiudi(); toast("Salvato"); if (dopo) dopo(); }
     catch (err) { toast("⚠️ " + err.message); }
   };
   $("#del-es", v) && ($("#del-es", v).onclick = async () => {
@@ -2508,22 +2763,33 @@ async function registraCorsa(voce, dopo, luogoPre = "") {
 
 memo.set("strava", null); memo.set("cibi", null);   // pulizia di funzioni tolte
 
-function aggiornaCorpo(prof, pAtt, dopo) {
-  const v = foglio(`<h3>⚖️ Peso e altezza ${xBtn}</h3><form id="fc">
-    <div class="riga"><label class="campo"><span>Peso di oggi (kg)</span><input type="number" name="peso" inputmode="decimal" step="0.1" min="20" max="400" value="" placeholder="${pAtt ? pAtt.extra.peso : "es. 72,5"}"></label>
-      <label class="campo"><span>Altezza (cm)</span><input type="number" name="altezza" inputmode="numeric" min="100" max="230" value="${esc(prof.altezza || "")}" placeholder="es. 178"></label></div>
-    <p class="small muted" style="margin:-4px 4px 12px">Ogni peso che inserisci viene salvato con la data, così vedi l'andamento nel grafico.</p>
-    <button class="btn block">Salva</button></form>`);
+function aggiornaCorpo(prof, pAtt, dopo, voce = null) {
+  const e = voce?.extra || {};
+  const v = foglio(`<h3>${voce ? "Modifica misurazione" : "Nuova misurazione"} ${xBtn}</h3><form id="fc">
+    <div class="riga"><label class="campo"><span>Peso (kg)</span><input type="number" name="peso" inputmode="decimal" step="0.1" min="20" max="400" value="${e.peso ?? ""}" placeholder="${pAtt ? kgCorto(pAtt.extra.peso) : "es. 72,5"}"></label>
+      <label class="campo"><span>Data</span><input type="date" name="data" value="${esc(voce?.data || oggiIso())}"></label></div>
+    <div class="riga"><label class="campo"><span>Girovita (cm) <i class="muted">facoltativo</i></span><input type="number" name="vita" inputmode="decimal" step="0.5" min="40" max="250" value="${e.vita ?? ""}" placeholder="es. 84"></label>
+      <label class="campo"><span>Massa grassa (%) <i class="muted">facoltativo</i></span><input type="number" name="grasso" inputmode="decimal" step="0.1" min="2" max="70" value="${e.grasso ?? ""}" placeholder="es. 18"></label></div>
+    ${voce ? "" : `<label class="campo"><span>Altezza (cm)</span><input type="number" name="altezza" inputmode="numeric" min="100" max="230" value="${esc(prof.altezza || "")}" placeholder="es. 178"></label>`}
+    <p class="small muted" style="margin:-4px 4px 12px">Il girovita si misura all'altezza dell'ombelico, la mattina. La massa grassa la trovi sulle bilance smart.</p>
+    <button class="btn block">Salva</button>
+    ${voce ? `<button type="button" class="btn danger block" id="del-mis" style="margin-top:8px">Elimina</button>` : ""}</form>`);
   setTimeout(() => $("[name=peso]", v).focus(), 80);
-  $("#fc", v).onsubmit = async (e) => {
-    e.preventDefault();
-    const d = Object.fromEntries(new FormData(e.target));
+  $("#fc", v).onsubmit = async (ev) => {
+    ev.preventDefault();
+    const d = Object.fromEntries(new FormData(ev.target));
+    const extra = {}; ["peso", "vita", "grasso"].forEach((k) => { if (d[k]) extra[k] = +d[k]; });
     try {
-      if (d.peso) await api("/api/diario", { method: "POST", json: { tipo: "peso", titolo: "Peso", data: oggiIso(), extra: { peso: +d.peso } } });
+      if (Object.keys(extra).length) await api(voce ? `/api/diario/${voce.id}` : "/api/diario", { method: voce ? "PUT" : "POST", json: { ...(voce || {}), tipo: "peso", titolo: "Peso", data: d.data || oggiIso(), extra } });
+      else if (voce) { toast("Inserisci almeno una misura"); return; }
       if (d.altezza && d.altezza !== String(prof.altezza || "")) await api("/api/profilo", { method: "PUT", json: { ...prof, altezza: d.altezza } });
-      v.chiudi(); toast("✅ Salvato"); if (dopo) dopo();
+      v.chiudi(); toast("Salvato"); if (dopo) dopo();
     } catch (err) { toast("⚠️ " + err.message); }
   };
+  $("#del-mis", v) && ($("#del-mis", v).onclick = async () => {
+    if (!(await conferma("Eliminare questa misurazione?"))) return;
+    await api(`/api/diario/${voce.id}`, { method: "DELETE" }); v.chiudi(); if (dopo) dopo();
+  });
 }
 
 /* ================================================================== DIARIO: film, libri, serie, compleanni */
@@ -2623,12 +2889,13 @@ function htmlVoceDiario(x) {
 }
 
 /* Menu principale del Diario: un riquadro per sezione, con un'anteprima di cosa c'è dentro */
-const COLORI_D = { film: ["#6d28d9", "#db2777"], libro: ["#0369a1", "#0891b2"], serie: ["#b91c1c", "#ea580c"], compleanno: ["#be185d", "#f59e0b"], esame: ["#1d4ed8", "#7c3aed"], acquisto: ["#047857", "#0d9488"] };
+const ICO_D = { film: "film", libro: "libro", serie: "serie", compleanno: "torta", esame: "laurea", acquisto: "euro" };
 async function vistaDiarioMenu() {
   const tutte = await api("/api/diario");
   const di = (t) => tutte.filter((x) => x.tipo === t).sort((a, b) => (b.data || "").localeCompare(a.data || "") || b.id - a.id);
   const comp = di("compleanno").map((x) => ({ x, i: infoComp(x) })).sort((a, b) => a.i.g - b.i.g)[0];
   const st = statEsami(di("esame")), bil = bilancio(di("acquisto")), inCorso = di("libro").find((x) => x.stato === "in corso");
+  const anno = String(new Date().getFullYear()), nAnno = (t) => di(t).filter((x) => (x.data || "").startsWith(anno)).length;
   const sotto = {
     film: di("film")[0] ? `Ultimo: ${di("film")[0].titolo}` : "I film che hai visto",
     libro: inCorso ? `Stai leggendo: ${inCorso.titolo}` : di("libro")[0] ? `Ultimo: ${di("libro")[0].titolo}` : "I libri che hai letto",
@@ -2637,12 +2904,16 @@ async function vistaDiarioMenu() {
     esame: st.n ? `Media ${dec(st.ponderata ?? st.media, 2)} · ${st.cfu} CFU` : "Voti, crediti e media",
     acquisto: di("acquisto").length ? `Bilancio ${segno(Math.round(bil.saldo))}` : "Spese e rivendite",
   };
-  const copertine = (t) => di(t).filter((x) => x.extra?.copertina).slice(0, 3).map((x) => x.extra.copertina);
+  const recenti = tutte.filter((x) => ["film", "libro", "serie"].includes(x.tipo)).sort((a, b) => (b.data || "").localeCompare(a.data || "") || b.id - a.id).slice(0, 12);
+  const etichetta = { film: "Film", libro: "Libro", serie: "Serie" };
   app.innerHTML = `<div class="top"><h1>Diario<small>La tua vita, in un posto solo</small></h1></div>
-    <div class="diario-menu">${Object.entries(TIPI_D).map(([k, v]) => `<a class="dm-tile" href="#/diario/${k}" style="--a:${COLORI_D[k][0]};--b:${COLORI_D[k][1]}">
-      <span class="dm-alto"><span class="dm-ico">${v.ico}</span><span class="dm-n">${di(k).length}</span></span>
-      ${copertine(k).length ? `<span class="dm-cop">${copertine(k).map((u) => `<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`).join("")}</span>` : ""}
-      <span class="dm-testo"><b>${v.nome}</b><small>${esc(sotto[k])}</small></span></a>`).join("")}</div>`;
+    <div class="d-numeri"><div><small>Film nel ${anno}</small><b>${nAnno("film")}</b></div><div><small>Libri nel ${anno}</small><b>${nAnno("libro")}</b></div><div><small>Serie nel ${anno}</small><b>${nAnno("serie")}</b></div></div>
+    ${recenti.length ? `<div class="sezione"><h2>Visti e letti di recente</h2></div>
+      <div class="scaffale" id="scaffale">${recenti.map((x) => `<a class="libro-cop" href="#/diario/${x.tipo}"><span class="cop">${x.extra?.copertina ? `<img src="${esc(x.extra.copertina)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : svg(ICO_D[x.tipo])}<i>${etichetta[x.tipo]}</i></span>
+        <b>${esc(x.titolo)}</b><small>${x.data ? dataIt(x.data).replace(/ \d{4}$/, "") : ""}${x.voto ? " · " + "★".repeat(Math.round(x.voto)) : ""}</small></a>`).join("")}</div>` : ""}
+    <div class="sezione"><h2>Sezioni</h2></div>
+    <div class="lista dm-lista diario-menu">${Object.entries(TIPI_D).map(([k, v]) => `<a class="voce dm-tile" href="#/diario/${k}"><div class="thumb">${svg(ICO_D[k])}</div>
+      <div class="corpo"><div class="tit">${v.nome}</div><div class="sub">${esc(sotto[k])}</div></div><span class="dm-n">${di(k).length}</span><div class="dx">›</div></a>`).join("")}</div>`;
 }
 async function vistaDiario(tipo) {
   tipo = TIPI_D[tipo] ? tipo : "film";
@@ -2654,13 +2925,15 @@ async function vistaDiario(tipo) {
   const tuttiAcq = lista;
   if (filtro === "venduti") lista = lista.filter((x) => x.extra?.vendita != null);
   if (filtro === "da-vendere") lista = lista.filter((x) => x.extra?.vendita == null);
-  app.innerHTML = `<div class="top"><a class="iconbtn" href="#/diario" aria-label="Diario">‹</a><h1>${t.ico} ${t.nome}<small>${conta(tipo) ? `${conta(tipo)} nel diario` : "Ancora vuoto"}</small></h1></div>
+  app.innerHTML = `<div class="top"><a class="iconbtn" href="#/diario" aria-label="Diario">‹</a><h1>${t.nome}<small>${conta(tipo) ? `${conta(tipo)} nel diario` : "Ancora vuoto"}</small></h1></div>
+    ${["film", "libro", "serie"].includes(tipo) && lista.length ? (() => { const anno = String(new Date().getFullYear()), voti = lista.filter((x) => x.voto).map((x) => x.voto);
+      return `<div class="d-numeri"><div><small>In totale</small><b>${lista.length}</b></div><div><small>Nel ${anno}</small><b>${lista.filter((x) => (x.data || "").startsWith(anno)).length}</b></div><div><small>Voto medio</small><b>${voti.length ? dec(voti.reduce((a, b) => a + b, 0) / voti.length, 1) : "—"}</b></div></div>`; })() : ""}
 
     ${tipo === "acquisto" && tuttiAcq.length ? htmlBilancio(bilancio(tuttiAcq), filtro) + `<div class="grafico-card"><div class="g-tit">Spese e incassi mese per mese</div><div id="g-acq"></div></div>` : ""}
     ${tipo === "esame" && lista.length && (statEsami(lista).n || statEsami(lista).idonei) ? htmlStatEsami(statEsami(lista)) + `<div class="grafico-card"><div class="g-tit">Andamento dei voti</div><div id="g-voti"></div></div>` : ""}
-    ${tipo === "compleanno" ? `<div class="riga" style="margin:4px 0 12px"><button class="btn sec" id="imp-comp">📥 Importa dai Promemoria</button>${lista.length ? `<button class="btn sec" id="cal-comp">🔔 Notifiche</button>` : ""}</div>` : ""}
+    ${tipo === "compleanno" ? `<div class="riga" style="margin:4px 0 12px"><button class="btn sec" id="imp-comp">Importa dai Promemoria</button>${lista.length ? `<button class="btn sec" id="cal-comp">Notifiche</button>` : ""}</div>` : ""}
     ${lista.length ? `<div class="lista" id="dl">${lista.map(htmlVoceDiario).join("")}</div>`
-      : `<div class="vuoto"><span class="big">${t.ico}</span>Ancora niente qui.<br>Tocca <b>＋</b> per aggiungere.</div>`}`;
+      : `<div class="vuoto">Ancora niente qui.<br>Tocca <b>＋</b> per aggiungere.</div>`}`;
   $("#dl") && ($("#dl").onclick = (e) => { const v = e.target.closest("[data-dv]"); if (v) modificaVoceDiario(lista.find((x) => x.id === +v.dataset.dv), () => vistaDiario(tipo)); });
   if (["film", "libro", "serie"].includes(tipo)) cercaCopertineMancanti(lista, () => vistaDiario(tipo));
   $("#cal-comp") && ($("#cal-comp").onclick = () => notificheCompleanni(lista));
@@ -3329,10 +3602,12 @@ async function renderPagina() {
   $$(".velo, .visore").forEach((v) => v.remove());
   const h = decodeURIComponent(location.hash.slice(2));
   const [sez, arg] = [h.split("/")[0], h.split("/").slice(1).join("/")];
-  const tab = { "": "home", c: "cartelle", cerca: "cartelle", raccolta: "cartelle", scadenze: "cartelle", "da-smistare": "cartelle", password: "cartelle", io: "cartelle", palestra: "home", corsa: "home", corpo: "home", allenamento: "home", carte: "home" }[sez] || sez;
+  const tab = { "": "home", c: "cartelle", cerca: "cartelle", raccolta: "cartelle", scadenze: "cartelle", "da-smistare": "cartelle", password: "cartelle", io: "cartelle", palestra: "home", corsa: "home", corpo: "home", allenamento: "home", sessione: "home", carte: "home" }[sez] || sez;
   document.body.classList.toggle("in-chat", sez === "chat");
   $$("#tabbar a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
   scrollTo(0, 0);
+  app.oninput = app.onclick = null;
+  if (sez !== "sessione") { clearInterval(timerSess); clearInterval(timerRec); $(".sess-recupero")?.remove(); }
   const RACCOLTE = { assicura: "🛡️ Assicurazioni", bollo: "🧾 Bolli", revision: "🔧 Revisioni", salute: "🩺 Salute", document: "🪪 Documenti" };
   try {
     if (sez === "c") await vistaCartella(+arg);
@@ -3347,6 +3622,7 @@ async function renderPagina() {
     else if (sez === "cartelle") await vistaCartelle();
     else if (sez === "carte") await vistaCarte();
     else if (sez === "allenamento") await vistaAllenamento(arg);
+    else if (sez === "sessione") await vistaSessione();
     else if (sez === "chat") vistaChat(arg || "");
     else if (sez === "altro") await (LOC ? vistaAltroLocale() : vistaAltroServer());
     else if (sez === "scadenze") await vistaScadenze();

@@ -230,3 +230,18 @@ def test_import_biglietti_iphone():
     d = c.get(f"/api/documenti?app={a['id']}").json()[0]
     assert d["nome"] == "biglietto treno.pdf" and c.get(f"/api/documenti/{d['id']}/file").content == b"%PDF-treno"
     assert not c.get("/api/documenti?cerca=treno").json()
+
+
+def test_misure_del_corpo():
+    """Peso, girovita e massa grassa: basta una delle tre, valori fuori scala rifiutati."""
+    c = TestClient(app)
+    assert c.post("/api/accedi", json={"password": "segreta2"}).status_code == 200
+    r = c.post("/api/diario", json={"tipo": "peso", "titolo": "Peso", "extra": {"peso": "79.4", "vita": 84, "grasso": 17.5}})
+    assert r.status_code == 200
+    r2 = c.post("/api/diario", json={"tipo": "peso", "titolo": "Peso", "extra": {"vita": 83}})
+    assert r2.status_code == 200
+    misure = {x["id"]: x["extra"] for x in c.get("/api/diario?tipo=peso").json()}
+    assert misure[r.json()["id"]] == {"peso": 79.4, "vita": 84, "grasso": 17.5}
+    assert misure[r2.json()["id"]] == {"vita": 83}
+    assert c.post("/api/diario", json={"tipo": "peso", "titolo": "Peso", "extra": {}}).status_code == 400
+    assert c.post("/api/diario", json={"tipo": "peso", "titolo": "Peso", "extra": {"grasso": 95}}).status_code == 400
