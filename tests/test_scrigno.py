@@ -245,3 +245,24 @@ def test_misure_del_corpo():
     assert misure[r2.json()["id"]] == {"vita": 83}
     assert c.post("/api/diario", json={"tipo": "peso", "titolo": "Peso", "extra": {}}).status_code == 400
     assert c.post("/api/diario", json={"tipo": "peso", "titolo": "Peso", "extra": {"grasso": 95}}).status_code == 400
+
+
+def test_esami_a_parti_e_da_fare():
+    """Moduli divisi in parti, voto 0 = ancora da fare, voto del modulo calcolato dalle parti."""
+    c = TestClient(app)
+    assert c.post("/api/accedi", json={"password": "segreta2"}).status_code == 200
+    r = c.post("/api/diario", json={"tipo": "esame", "titolo": "Fisica", "extra": {"moduli": [
+        {"nome": "Meccanica", "cfu": 6, "voto": 27},
+        {"nome": "Elettromagnetismo", "parti": [{"cfu": 2, "voto": 30, "lode": True}, {"cfu": 2, "voto": 0}, {"cfu": 2}]}]}})
+    assert r.status_code == 200
+    e = r.json()["extra"]
+    assert e["cfu"] == 12 and e["moduli"][1]["cfu"] == 6 and e["moduli"][1]["voto"] is None
+    assert [q["voto"] for q in e["moduli"][1]["parti"]] == [30, None, None]
+    m = e["moduli"]
+    m[1]["parti"][1]["voto"], m[1]["parti"][2]["voto"] = 24, 27
+    r2 = c.put(f"/api/diario/{r.json()['id']}", json={**r.json(), "extra": {"moduli": m}})
+    assert r2.status_code == 200 and r2.json()["extra"]["moduli"][1]["voto"] == 27
+    da_fare = c.post("/api/diario", json={"tipo": "esame", "titolo": "Chimica", "extra": {"voto": 0, "cfu": 9}})
+    assert da_fare.status_code == 200 and da_fare.json()["extra"] == {"voto": None, "lode": False, "cfu": 9}
+    assert c.post("/api/diario", json={"tipo": "esame", "titolo": "Inglese", "extra": {"esito": "da fare", "cfu": 3}}).status_code == 200
+    assert c.post("/api/diario", json={"tipo": "esame", "titolo": "X", "extra": {"voto": 12}}).status_code == 400

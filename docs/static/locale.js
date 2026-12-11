@@ -462,18 +462,28 @@
       return x;
     }
     if (tipo === "esame") {
-      if (e.esito === "idoneo" || e.esito === "non idoneo") return { esito: e.esito, cfu: numero(e.cfu) };
+      if (["idoneo", "non idoneo", "da fare"].includes(e.esito)) return { esito: e.esito, cfu: numero(e.cfu) };
+      // voto 0 o vuoto = esame (o parte) ancora da fare
+      const voto = (v) => { v = numero(v); return v ? v : null; };
       const votoOk = (v) => v == null || (v >= 18 && v <= 30);
-      const moduli = Array.isArray(e.moduli) ? e.moduli.map((m, i) => ({
-        nome: String(m.nome || `Modulo ${i + 1}`).trim() || `Modulo ${i + 1}`, cfu: numero(m.cfu) ?? 6, voto: numero(m.voto),
-        lode: !!m.lode && numero(m.voto) === 30, data: m.data || null })) : [];
+      const r2 = (n) => Math.round(n * 100) / 100;
+      const pezzo = (m, i, pref, cfuStd) => ({ nome: String(m?.nome || `${pref} ${i + 1}`).trim() || `${pref} ${i + 1}`, cfu: numero(m?.cfu) || cfuStd,
+        voto: voto(m?.voto), lode: !!m?.lode && voto(m?.voto) === 30, data: m?.data || null });
+      const moduli = Array.isArray(e.moduli) ? e.moduli.map((m, i) => {
+        const x = pezzo(m, i, "Modulo", 6);
+        const parti = Array.isArray(m?.parti) ? m.parti.map((q, j) => pezzo(q, j, "Parte", 2)) : [];
+        if (!parti.length) return x;
+        // un modulo diviso in parti: crediti = somma delle parti, voto = media pesata quando sono finite tutte
+        const finito = parti.every((q) => q.voto != null), cfu = parti.reduce((t, q) => t + q.cfu, 0);
+        return { ...x, cfu, parti, voto: finito ? r2(parti.reduce((t, q) => t + q.voto * q.cfu, 0) / cfu) : null, lode: finito && parti.every((q) => q.lode) };
+      }) : [];
       if (moduli.length) {
-        if (!moduli.every((m) => votoOk(m.voto))) throw errore(400, "Il voto di ogni modulo deve essere tra 18 e 30");
-        return { moduli, cfu: moduli.reduce((a, m) => a + m.cfu, 0) };
+        if (!moduli.flatMap((m) => [m, ...(m.parti || [])]).every((m) => votoOk(m.voto))) throw errore(400, "Il voto deve essere tra 18 e 30");
+        return { moduli, cfu: moduli.reduce((t, m) => t + m.cfu, 0) };
       }
-      const voto = numero(e.voto);
-      if (voto == null || !votoOk(voto)) throw errore(400, "Il voto deve essere tra 18 e 30");
-      return { voto, lode: !!e.lode && voto === 30, cfu: numero(e.cfu) ?? 6 };
+      const v = voto(e.voto);
+      if (!votoOk(v)) throw errore(400, "Il voto deve essere tra 18 e 30");
+      return { voto: v, lode: !!e.lode && v === 30, cfu: numero(e.cfu) || 6 };
     }
     if (tipo === "allenamento") {
       // più serie nello stesso allenamento: set = [{kg, reps}, …]; kg/reps = la serie migliore

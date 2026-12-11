@@ -1194,22 +1194,39 @@ def _norm_extra(tipo: str, e: dict | None) -> dict:
             x["data_vendita"] = None
         return x
     if tipo == "esame":
-        if e.get("esito") in ("idoneo", "non idoneo"):
+        if e.get("esito") in ("idoneo", "non idoneo", "da fare"):
             return {"esito": e["esito"], "cfu": _numero(e.get("cfu"))}
+
+        def voto(v):  # voto 0 o vuoto = ancora da fare
+            v = _numero(v)
+            return v or None
+
+        def controlla(v):
+            if v is not None and not 18 <= v <= 30:
+                raise HTTPException(400, "Il voto deve essere tra 18 e 30")
+            return v
+
+        def pezzo(m, i, pref, cfu_std):
+            m = m if isinstance(m, dict) else {}
+            v = controlla(voto(m.get("voto")))
+            return {"nome": str(m.get("nome") or f"{pref} {i + 1}").strip() or f"{pref} {i + 1}",
+                    "cfu": _numero(m.get("cfu")) or cfu_std, "voto": v, "lode": bool(m.get("lode")) and v == 30,
+                    "data": m.get("data") or None}
+
         moduli = []
         for i, m in enumerate(e.get("moduli") or []):
-            v = _numero(m.get("voto"))
-            if v is not None and not 18 <= v <= 30:
-                raise HTTPException(400, "Il voto di ogni modulo deve essere tra 18 e 30")
-            moduli.append({"nome": str(m.get("nome") or f"Modulo {i + 1}").strip() or f"Modulo {i + 1}",
-                           "cfu": _numero(m.get("cfu")) or 6, "voto": v, "lode": bool(m.get("lode")) and v == 30,
-                           "data": m.get("data") or None})
+            x = pezzo(m, i, "Modulo", 6)
+            parti = [pezzo(q, j, "Parte", 2) for j, q in enumerate((m.get("parti") if isinstance(m, dict) else None) or [])]
+            if parti:  # modulo diviso in parti: crediti sommati, voto = media pesata a parti finite
+                finito = all(q["voto"] is not None for q in parti)
+                cfu = sum(q["cfu"] for q in parti)
+                x.update(cfu=cfu, parti=parti, lode=finito and all(q["lode"] for q in parti),
+                         voto=round(sum(q["voto"] * q["cfu"] for q in parti) / cfu, 2) if finito else None)
+            moduli.append(x)
         if moduli:
             return {"moduli": moduli, "cfu": sum(m["cfu"] for m in moduli)}
-        voto = _numero(e.get("voto"))
-        if voto is None or not 18 <= voto <= 30:
-            raise HTTPException(400, "Il voto deve essere tra 18 e 30")
-        return {"voto": voto, "lode": bool(e.get("lode")) and voto == 30, "cfu": _numero(e.get("cfu")) or 6}
+        v = controlla(voto(e.get("voto")))
+        return {"voto": v, "lode": bool(e.get("lode")) and v == 30, "cfu": _numero(e.get("cfu")) or 6}
     if tipo == "allenamento":
         # piu serie nello stesso allenamento: set = [{kg, reps}, ...]; kg/reps = la serie migliore
         grezzi = e.get("set") if isinstance(e.get("set"), list) and e.get("set") else [{"kg": e.get("kg"), "reps": e.get("reps")}]
