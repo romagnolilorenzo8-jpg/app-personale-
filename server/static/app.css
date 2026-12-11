@@ -303,7 +303,16 @@ details.card .dentro { padding: 0 16px 16px; }
 .logo { width: 84px; height: 84px; border-radius: 20px; margin: 0 auto 18px; box-shadow: 0 8px 24px rgba(17, 20, 26, .18); }
 .accesso h1 { margin: 0 0 6px; font-family: var(--serif); font-weight: 600; font-size: 30px; }
 .accesso p { color: var(--muted); margin: 0 0 24px; }
-.benvenuto { position: fixed; inset: 0; z-index: 99; background: var(--bg); display: grid; place-items: center; padding: 24px; animation: fade .2s; }
+.benvenuto { position: fixed; inset: 0; z-index: 99; display: grid; place-items: center; padding: 24px calc(24px + var(--safe-b)); animation: fade .2s; color: var(--on-hero);
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22400%22%20height%3D%22260%22%20viewBox%3D%220%200%20400%20260%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23d8b878%22%20stroke-width%3D%22.55%22%20opacity%3D%22.36%22%3E%3Ccircle%20cx%3D%22364.0%22%20cy%3D%2240.0%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22363.5%22%20cy%3D%2248.4%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22361.8%22%20cy%3D%2256.6%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22359.1%22%20cy%3D%2264.5%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22355.4%22%20cy%3D%2272.0%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22350.8%22%20cy%3D%2279.0%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22345.3%22%20cy%3D%2285.3%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22339.0%22%20cy%3D%2290.8%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22332.0%22%20cy%3D%2295.4%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22324.5%22%20cy%3D%2299.1%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22316.6%22%20cy%3D%22101.8%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22308.4%22%20cy%3D%22103.5%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22300.0%22%20cy%3D%22104.0%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22291.6%22%20cy%3D%22103.5%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22283.4%22%20cy%3D%22101.8%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22275.5%22%20cy%3D%2299.1%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22268.0%22%20cy%3D%2295.4%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22261.0%22%20cy%3D%2290.8%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22254.7%22%20cy%3D%2285.3%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22249.2%22%20cy%3D%2279.0%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22244.6%22%20cy%3D%2272.0%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22240.9%22%20cy%3D%2264.5%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22238.2%22%20cy%3D%2256.6%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22236.5%22%20cy%3D%2248.4%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22236.0%22%20cy%3D%2240.0%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22236.5%22%20cy%3D%2231.6%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22238.2%22%20cy%3D%2223.4%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22240.9%22%20cy%3D%2215.5%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22244.6%22%20cy%3D%228.0%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22249.2%22%20cy%3D%221.0%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22254.7%22%20cy%3D%22-5.3%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22261.0%22%20cy%3D%22-10.8%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22268.0%22%20cy%3D%22-15.4%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22275.5%22%20cy%3D%22-19.1%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22283.4%22%20cy%3D%22-21.8%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22291.6%22%20cy%3D%22-23.5%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22300.0%22%20cy%3D%22-24.0%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22308.4%22%20cy%3D%22-23.5%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22316.6%22%20cy%3D%22-21.8%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22324.5%22%20cy%3D%22-19.1%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22332.0%22%20cy%3D%22-15.4%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22339.0%22%20cy%3D%22-10.8%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22345.3%22%20cy%3D%22-5.3%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22350.8%22%20cy%3D%221.0%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22355.4%22%20cy%3D%228.0%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22359.1%22%20cy%3D%2215.5%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22361.8%22%20cy%3D%2223.4%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22363.5%22%20cy%3D%2231.6%22%20r%3D%22118%22%2F%3E%3Ccircle%20cx%3D%22300%22%20cy%3D%2240%22%20r%3D%22196%22%2F%3E%3Ccircle%20cx%3D%22300%22%20cy%3D%2240%22%20r%3D%22205%22%2F%3E%3Ccircle%20cx%3D%22300%22%20cy%3D%2240%22%20r%3D%22214%22%2F%3E%3Ccircle%20cx%3D%22300%22%20cy%3D%2240%22%20r%3D%22223%22%2F%3E%3Ccircle%20cx%3D%22300%22%20cy%3D%2240%22%20r%3D%22232%22%2F%3E%3Ccircle%20cx%3D%22300%22%20cy%3D%2240%22%20r%3D%22241%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") right -60px top -50px / 460px auto no-repeat, radial-gradient(120% 140% at 85% 0%, var(--hero1) 0%, var(--hero2) 70%); }
+.benvenuto .bv-box p { color: var(--hero-muted); }
+.benvenuto .bv-ico { width: 84px; height: 84px; margin: 0 auto 18px; border-radius: 26px; display: grid; place-items: center; border: 1px solid var(--hero-line); background: rgba(255,255,255,.05); color: #d8b878; font-size: 0; }
+.benvenuto .bv-ico .ico { width: 38px; height: 38px; }
+.benvenuto .logo { box-shadow: 0 14px 34px rgba(0,0,0,.45); }
+.benvenuto .punti span { background: rgba(255,255,255,.22); }
+.benvenuto .punti span.on { background: #d8b878; }
+.benvenuto .btn:not(.sec):not(.danger) { background: linear-gradient(180deg, #e7d3a6, #c9a669); color: #17202f; min-height: 54px; font-size: 17px; }
+.benvenuto .link-btn { color: var(--hero-muted); margin: 8px auto 0; }
 .bv-box { max-width: 380px; width: 100%; text-align: center; animation: su .3s ease; }
 .bv-ico { font-size: 64px; margin-bottom: 12px; }
 .bv-box h1 { font-family: var(--serif); font-weight: 600; font-size: 28px; margin: 6px 0 10px; }
@@ -611,7 +620,10 @@ i.clip { font-style: normal; font-size: 12px; font-weight: 500; color: var(--mut
 /* riepiloghi (corsa, esercizio, acquisti, esami): carta bianca, cifre in serif */
 .bilancio { border-radius: var(--r); padding: 16px; margin-bottom: 12px; background: var(--card); border: 1px solid var(--line); color: var(--text); position: relative; }
 .bil-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.bil-ico { font-size: 26px; opacity: .7; }
+.bil-ico { font-size: 26px; opacity: .7; color: var(--oro); }
+.bil-ico .ico { width: 26px; height: 26px; }
+.rapida .ri .ico { width: 18px; height: 18px; color: var(--oro); }
+.btn .ico { width: 17px; height: 17px; vertical-align: -3px; }
 .bil-et { font-size: 12.5px; color: var(--muted); font-weight: 500; }
 .bil-num { font-family: var(--serif); font-size: 36px; font-weight: 600; margin: 2px 0; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .bil-n { font-family: var(--serif); font-size: 20px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
@@ -1040,6 +1052,60 @@ body { font-size: 16px; letter-spacing: -.003em; }
 .toast { bottom: calc(100px + var(--safe-b)); border-radius: 14px; }
 body.in-sessione .tabbar, body.in-sessione .fab { display: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ---------- Film, libri e serie */
+.cultura { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 4px 0 14px; }
+.cu-tile { position: relative; display: flex; flex-direction: column; justify-content: flex-end; aspect-ratio: 2 / 3.1; border-radius: 18px; overflow: hidden; text-decoration: none; color: var(--on-hero);
+  background: radial-gradient(120% 90% at 80% 0%, var(--hero1), var(--hero2)); box-shadow: var(--shadow); isolation: isolate; }
+.cu-pila { position: absolute; inset: 0; z-index: -1; }
+.cu-c { position: absolute; width: 54%; aspect-ratio: 2 / 3; border-radius: 7px; overflow: hidden; box-shadow: 0 8px 18px rgba(0,0,0,.45); top: 8%; }
+.cu-c img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cu-c .thumb.poster { width: 100%; height: 100%; border-radius: 0; }
+.cu-c.c0 { left: 23%; z-index: 3; transform: rotate(0deg); }
+.cu-c.c1 { left: 4%; z-index: 2; transform: rotate(-9deg) scale(.88); opacity: .85; }
+.cu-c.c2 { left: 42%; z-index: 1; transform: rotate(9deg) scale(.88); opacity: .85; }
+
+.cu-vuoto { position: absolute; inset: 0 0 30%; display: grid; place-items: center; color: #d8b878; opacity: .9; }
+.cu-vuoto .ico { width: 34px; height: 34px; }
+.cu-tile::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, transparent 38%, rgba(8,12,20,.92) 82%); }
+.cu-testo { padding: 0 12px 12px; line-height: 1.1; }
+.cu-testo small { display: block; font-size: 13px; font-weight: 600; color: #e7d3a6; }
+.cu-testo b { display: block; font-family: var(--serif); font-size: 30px; font-weight: 600; margin-top: 2px; }
+.cu-testo i { font-style: normal; font-size: 11.5px; color: var(--hero-muted); }
+.cu-ora { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.cu-in-corso { display: flex; align-items: center; gap: 10px; flex: 1 1 100%; padding: 10px 12px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); text-decoration: none; color: var(--text); }
+.cu-in-corso small { display: block; font-size: 12.5px; color: var(--oro); font-weight: 600; }
+.cu-in-corso b { font-weight: 600; }
+.cu-ora .chip { text-decoration: none; }
+.thumb.poster.mini { width: 34px; height: 50px; border-radius: 5px; flex: none; }
+/* locandina tipografica quando manca la copertina */
+.thumb.poster { position: relative; overflow: hidden; display: grid; place-items: center; }
+.thumb.poster .pt-tit, .thumb.poster .pt-aut, .thumb.poster .pt-ico { display: none; }
+.thumb.poster.tipo { background: linear-gradient(160deg, color-mix(in srgb, var(--c) 82%, #fff) 0%, var(--c) 45%, color-mix(in srgb, var(--c) 70%, #000) 100%); color: #fbf6ea; }
+.thumb.poster.tipo .pt-ico { display: grid; color: rgba(255,255,255,.85); }
+.thumb.poster.tipo .pt-ico .ico { width: 18px; height: 18px; }
+.thumb.poster.con-cop img { position: absolute; inset: 0; }
+/* galleria */
+.cu-stati { margin: 2px 0 12px; }
+.cu-stati button { min-height: 40px; }
+.cu-stati i { font-style: normal; font-size: 12px; color: var(--faint); margin-left: 3px; }
+.cu-numeri { display: flex; gap: 16px; font-size: 14px; color: var(--muted); margin: 0 2px 14px; }
+.cu-numeri b { color: var(--text); font-weight: 650; }
+.galleria { display: grid; grid-template-columns: repeat(auto-fill, minmax(102px, 1fr)); gap: 18px 12px; }
+.cu-card { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0; min-height: 0; border: 0; background: none; text-align: left; font: inherit; color: var(--text); cursor: pointer; }
+.cu-card .thumb.poster { width: 100%; height: auto; aspect-ratio: 2 / 3; border-radius: 10px; box-shadow: 0 6px 16px -6px rgba(20,24,32,.35), 0 0 0 1px rgba(0,0,0,.04); transition: transform .2s; }
+.cu-card:active .thumb.poster { transform: scale(.97); }
+.cu-card .thumb.poster.tipo { place-items: stretch; padding: 12px 10px 10px; display: flex; flex-direction: column; }
+.cu-card .thumb.poster.tipo .pt-tit { display: block; font-family: var(--serif); font-size: 16px; line-height: 1.12; font-weight: 600; letter-spacing: -.01em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; }
+.cu-card .thumb.poster.tipo .pt-aut { display: block; font-size: 11px; margin-top: 6px; opacity: .8; }
+.cu-card .thumb.poster.tipo .pt-ico { margin-top: auto; justify-items: start; }
+.cu-card .thumb.poster.tipo::after { content: ""; position: absolute; inset: 5px; border: 1px solid rgba(255,255,255,.22); border-radius: 7px; pointer-events: none; }
+.cu-card .tit { font-size: 14px; font-weight: 600; line-height: 1.25; margin-top: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cu-card .sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.stelle-mini { color: var(--oro); letter-spacing: 1px; font-size: 11.5px; }
+.cu-vuoto-testo { line-height: 1.55; }
+.scheda-cop .thumb.poster { width: 100%; height: 100%; border-radius: 0; }
+.scheda-cop .thumb.poster.tipo .pt-tit { display: block; font-family: var(--serif); font-size: 17px; padding: 10px; text-align: left; align-self: start; }
 
 /* ---------- Esami: libretto */
 .libretto { padding: 22px 20px 18px; margin-bottom: 6px; }

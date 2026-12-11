@@ -70,8 +70,11 @@ async function apiRete(url, opts) {
   return dati;
 }
 
+/* lo stile è sobrio: niente emoji all'inizio di avvisi e titoli dei fogli */
+const SENZA_EMOJI = /^(?:[\p{Extended_Pictographic}\u2600-\u27BF\u{1F1E6}-\u{1F1FF}][\uFE0F\u200D\p{Extended_Pictographic}]*\s*)+/u;
+const togliEmoji = (t) => String(t ?? "").replace(SENZA_EMOJI, "");
 function toast(msg, ms = 2800) {
-  const t = $("#toast"); t.textContent = msg; t.classList.add("on");
+  const t = $("#toast"); t.textContent = togliEmoji(msg); t.classList.add("on");
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), ms);
 }
 function dimensione(b) {
@@ -135,6 +138,8 @@ function foglio(html, { onClose, classe = "" } = {}) {
   const v = document.createElement("div");
   v.className = "velo";
   v.innerHTML = `<div class="foglio ${classe}" role="dialog"><div class="maniglia"></div>${html}</div>`;
+  const h3 = v.querySelector(".foglio > h3"), primo = h3?.firstChild;
+  if (primo?.nodeType === 3) primo.textContent = togliEmoji(primo.textContent);
   const chiudi = () => { v.remove(); onClose && onClose(); };
   v.addEventListener("click", (e) => { if (e.target === v || e.target.closest("[data-chiudi]")) chiudi(); });
   document.body.appendChild(v);
@@ -799,10 +804,10 @@ async function vistaCartelle() {
   app.innerHTML = `<div class="top"><h1>Cartelle<small>${radici.length} cartelle · tutti i tuoi documenti</small></h1></div>
     <form class="cerca" id="f-cerca"><input type="search" id="q" placeholder="Cerca un documento…" enterkeyhint="search"></form>
     <div class="rapide">
-      <a class="rapida" href="#/io"><span class="ri">${foto ? `<img src="${urlMini(foto)}" alt="">` : "👤"}</span><b>I miei dati</b><small>CV e fototessera</small></a>
-      <a class="rapida" href="#/scadenze"><span class="ri">⏰</span><b>Scadenze</b><small>Bolli e assicurazioni</small></a>
-      <a class="rapida" href="#/password"><span class="ri">🔑</span><b>Password</b><small>Cifrate</small></a>
-      ${radicePagamenti() ? `<a class="rapida pag-rapida" href="#/c/${radicePagamenti().id}"><span class="ri">💶</span><b>Pagamenti</b><small>pagoPA, multe…</small></a>` : ""}
+      <a class="rapida" href="#/io"><span class="ri">${foto ? `<img src="${urlMini(foto)}" alt="">` : svg("info")}</span><b>I miei dati</b><small>CV e fototessera</small></a>
+      <a class="rapida" href="#/scadenze"><span class="ri">${svg("timer")}</span><b>Scadenze</b><small>Bolli e assicurazioni</small></a>
+      <a class="rapida" href="#/password"><span class="ri">${svg("chiave")}</span><b>Password</b><small>Cifrate</small></a>
+      ${radicePagamenti() ? `<a class="rapida pag-rapida" href="#/c/${radicePagamenti().id}"><span class="ri">${svg("euro")}</span><b>Pagamenti</b><small>pagoPA, multe…</small></a>` : ""}
       ${S.daSmistare ? `<a class="rapida evid" href="#/da-smistare"><span class="ri">📥</span><b>Da smistare</b><small>${S.daSmistare} document${S.daSmistare === 1 ? "o" : "i"}</small></a>` : ""}
     </div>
     <div class="sezione"><h2>Le tue cartelle</h2><a href="#" id="nuova-rad">＋ Nuova</a></div>${htmlCartelle(radici)}`;
@@ -1048,7 +1053,7 @@ function riepilogoPag(l) {
   const scaduti = da.filter((x) => x.scadenza && giorniA(x.scadenza) < 0), presto = da.filter((x) => x.scadenza && giorniA(x.scadenza) >= 0 && giorniA(x.scadenza) <= 30);
   const pagatiAnno = l.filter((x) => x.pagato && (x.data_pagamento || x.scadenza || "").startsWith(anno));
   return `<div class="bilancio pag-bil"><div class="bil-top"><div><div class="bil-et">Da pagare</div><div class="bil-num">${euro(somma(da))}</div>
-      <div class="bil-sub">${da.length ? `${da.length} pagament${da.length === 1 ? "o" : "i"} in sospeso` : "Sei in pari, niente da pagare 🎉"}</div></div><div class="bil-ico">💶</div></div>
+      <div class="bil-sub">${da.length ? `${da.length} pagament${da.length === 1 ? "o" : "i"} in sospeso` : "Sei in pari, niente da pagare 🎉"}</div></div><div class="bil-ico">${svg("euro")}</div></div>
     <div class="bil-griglia">
       <div><div class="bil-et">Scaduti</div><div class="bil-n ${scaduti.length ? "giu" : ""}">${scaduti.length ? euro(somma(scaduti)) : "—"}</div><div class="bil-sub">${scaduti.length} da sistemare</div></div>
       <div><div class="bil-et">Entro 30 giorni</div><div class="bil-n">${presto.length ? euro(somma(presto)) : "—"}</div><div class="bil-sub">${presto.length} in arrivo</div></div>
@@ -1628,7 +1633,7 @@ async function vistaCartella(id) {
          <div class="sezione"><h2>📦 Incarichi e sedi</h2></div>${htmlCartelle(figli.filter((f) => f.tipo === "lavoro"))}`
       : figli.length ? htmlCartelle(figli) : ""}
     ${htmlNote(c)}
-    ${c.tipo === "lavoro" ? `<button class="btn sec block" id="nuovo-incarico" style="margin-top:16px">➕ Aggiungi un incarico o una sede</button>` : ""}
+    ${c.tipo === "lavoro" ? `<button class="btn sec block" id="nuovo-incarico" style="margin-top:16px">${svg("piu")} Aggiungi un incarico o una sede</button>` : ""}
     ${docs.length ? `<div class="sezione"><h2>Documenti</h2><span class="muted small">${docs.length}</span></div><div id="docs">${htmlDocs(docs)}</div>` : ""}
     ${!docs.length && !catPag && !CON_MODELLO.includes(c.tipo) && !eCartellaLavori(c) && !eCartellaCase(c) ? `<button class="vuoto-cta" id="agg"><span class="big">${figli.length ? "📄" : esc(c.icona)}</span><b>${figli.length ? "Aggiungi un documento qui" : "Questa cartella è vuota"}</b><span class="muted small">Tocca per fotografare o scegliere un file</span></button>` : ""}`;
   const ric = () => vistaCartella(id);
@@ -2304,8 +2309,8 @@ async function vistaPalestra() {
       ${bozza ? `<div class="hm">Allenamento in corso</div><div class="ph-tit">Iniziato alle ${new Date(bozza.inizio).toTimeString().slice(0, 5)}</div>
         <div class="hm ph-sub">${bozza.esercizi.length ? bozza.esercizi.map((e) => esc(e.nome)).join(", ") : "Nessun esercizio ancora"}</div>
         <a class="btn block ph-btn" href="#/sessione">${svg("avvia")} Riprendi l'allenamento</a>`
-      : `<div class="hm">${ultimo && giorniA(ultimo.data) === 0 ? "Allenamento di oggi salvato" : ultimo ? `Ultimo allenamento ${giorniA(ultimo.data) === 0 ? "oggi" : giorniA(ultimo.data) === -1 ? "ieri" : `${-giorniA(ultimo.data)} giorni fa`}` : "Pronto quando vuoi"}</div>
-        <div class="ph-tit">${ultimo && giorniA(ultimo.data) === 0 ? "Fatto anche oggi" : ora.n ? `${ora.n} allenament${ora.n === 1 ? "o" : "i"} questa settimana` : "Pronto per allenarti?"}</div>
+      : `<div class="hm">${ultimo && giorniA(ultimo.data) >= 0 ? "Allenamento di oggi salvato" : ultimo ? `Ultimo allenamento ${-giorniA(ultimo.data) <= 0 ? "oggi" : -giorniA(ultimo.data) === 1 ? "ieri" : `${-giorniA(ultimo.data)} giorni fa`}` : "Pronto quando vuoi"}</div>
+        <div class="ph-tit">${ultimo && giorniA(ultimo.data) >= 0 ? "Fatto anche oggi" : ora.n ? `${ora.n} allenament${ora.n === 1 ? "o" : "i"} questa settimana` : "Pronto per allenarti?"}</div>
         <button class="btn block ph-btn" id="inizia" type="button">${svg("avvia")} Inizia allenamento</button>
         ${ultimo ? `<button class="ph-ripeti" id="ripeti" type="button">${svg("ripeti")}<span>Ripeti l'ultimo<small>${ultimo.esercizi.map((e) => esc(e.nome)).slice(0, 4).join(", ")}${ultimo.esercizi.length > 4 ? "…" : ""}</small></span></button>` : ""}`}
     </section>
@@ -2579,7 +2584,7 @@ async function vistaEsercizio(nome) {
       </div></div>
     <div class="grafico-card"><div class="g-tit">Andamento per allenamento</div>${htmlMisure("es-misura", memo.get("misura-es") || "forza")}<div id="g-forza"></div>
       <details class="spiega-forma"><summary>Cosa misurano?</summary><p>${SPIEGA_MISURE(lib)}</p></details></div>
-    <button class="btn block" id="agg-serie" style="margin:4px 0 4px">➕ Aggiungi ${esc(g.nome)}</button>
+    <button class="btn block" id="agg-serie" style="margin:4px 0 4px">${svg("piu")} Aggiungi ${esc(g.nome)}</button>
     <div class="sezione"><h2>Allenamenti</h2></div>
     <div class="lista" id="storico">${g.giorni.slice().reverse().map((d) => { const x = new Date(d.data + "T00:00"), com = d.voci.map((v) => v.commento).filter(Boolean).join(" · ");
       return `<div class="voce" ${d.voci.length > 1 ? `data-giorno="${d.data}"` : `data-al="${d.voci[0].id}"`}><div class="datebox" style="--c:var(--accent)"><div class="m">${MESI[x.getMonth()]}</div><div class="g">${x.getDate()}</div></div>
@@ -2618,7 +2623,7 @@ async function vistaAllenamento(data) {
         <div class="sub">${testoSerie(v.extra)}${v.commento ? " · " + esc(v.commento) : ""}</div></div>
         <a class="dx link-btn" href="#/palestra/${encodeURIComponent(e.nome)}" aria-label="Andamento di ${esc(e.nome)}">📈</a></div>`).join("")).join("")}</div>`
       : `<div class="vuoto"><span class="big">🏋️</span>Nessun esercizio in questo giorno.</div>`}
-    <button class="btn block" id="agg-giorno" style="margin-top:12px">➕ Aggiungi un esercizio a questo allenamento</button>`;
+    <button class="btn block" id="agg-giorno" style="margin-top:12px">${svg("piu")} Aggiungi un esercizio a questo allenamento</button>`;
   const ric = () => vistaAllenamento(data);
   $("#agg-giorno").onclick = () => registraEsercizio(null, ric, null, data);
   $("#giorno-es") && ($("#giorno-es").onclick = (ev) => {
@@ -2766,7 +2771,7 @@ function htmlCorsa(x, st) {
     <span class="forma-pill">${formaTesto(formaDi(x))}</span><div class="dx">›</div></div>`;
 }
 const htmlStatCorse = (st, titolo = "Km totali") => `<div class="bilancio"><div class="bil-top"><div><div class="bil-et">${titolo}</div><div class="bil-num">${kmT(st.km)} km</div>
-    <div class="bil-sub">${st.n} cors${st.n === 1 ? "a" : "e"} · ${tempoTesto(st.sec)} di corsa · passo medio ${passoTesto(st.passo)}/km</div></div><div class="bil-ico">🏃</div></div>
+    <div class="bil-sub">${st.n} cors${st.n === 1 ? "a" : "e"} · ${tempoTesto(st.sec)} di corsa · passo medio ${passoTesto(st.passo)}/km</div></div><div class="bil-ico">${svg("corsa")}</div></div>
   <div class="bil-griglia">
     <div><div class="bil-et">Miglior prestazione</div><div class="bil-n">${formaTesto(formaDi(st.migliore))}</div><div class="bil-sub">${kmT(st.migliore.extra.km)} km a ${passoTesto(st.migliore.extra.passo)} · ${dataIt(st.migliore.data).replace(/ \d{4}$/, "")}</div></div>
     <div><div class="bil-et">Vale come</div><div class="bil-n">${tempoTesto(tempoEquivalente(formaDi(st.migliore), 10))}</div><div class="bil-sub">sui 10 km</div></div>
@@ -2797,7 +2802,7 @@ async function vistaCorsa(luogo) {
   const st = corse.length ? statCorse(corse) : null, luoghi = luoghiCorsa(corse);
   app.innerHTML = htmlTestaPalestra("corsa", "Km, tempo, passo e luoghi") + `
     ${st ? htmlStatCorse(st) : ""}
-    <button class="btn block" id="nuova-corsa" style="margin:4px 0 6px">➕ Registra una corsa</button>
+    <button class="btn block" id="nuova-corsa" style="margin:4px 0 6px">${svg("piu")} Registra una corsa</button>
     ${st && st.n >= 2 ? `<div class="grafico-card"><div class="g-tit">Andamento: indice di forma</div><div id="g-forma"></div>${SPIEGA_FORMA}</div>` : ""}
     ${st ? `<div class="grafico-card"><div class="g-tit">Resistenza: km a settimana</div><div id="g-km"></div></div>` : ""}
     ${st && st.n >= 2 ? `<div class="grafico-card"><div class="g-tit">Km per corsa</div><div id="g-dist"></div></div>` : ""}
@@ -2828,7 +2833,7 @@ async function vistaLuogoCorsa(nome) {
   app.innerHTML = `<div class="top"><a class="iconbtn" href="#/corsa" aria-label="Indietro">‹</a><h1 style="font-size:26px">📍 ${esc(vero)}<small>${st.n} cors${st.n === 1 ? "a" : "e"} qui</small></h1>
       <button class="iconbtn" id="rinomina-luogo" aria-label="Rinomina il luogo">✏️</button></div>
     ${htmlStatCorse(st, "Km corsi qui")}
-    <button class="btn block" id="corsa-qui" style="margin:4px 0 6px">➕ Registra una corsa qui</button>
+    <button class="btn block" id="corsa-qui" style="margin:4px 0 6px">${svg("piu")} Registra una corsa qui</button>
     ${st.n >= 2 ? `<div class="grafico-card"><div class="g-tit">Andamento a ${esc(vero)}: indice di forma</div><div id="l-g-forma"></div>${SPIEGA_FORMA}</div>
       <div class="grafico-card"><div class="g-tit">Km per corsa</div><div id="l-g-dist"></div></div>` : `<p class="small muted" style="margin:8px 4px">Dalla prossima corsa qui vedrai il tuo andamento in questo luogo.</p>`}
     <div class="sezione"><h2>Corse a ${esc(vero)}</h2><span class="muted small">${st.n}</span></div>
@@ -3060,30 +3065,84 @@ function htmlVoceDiario(x) {
 
 /* Menu principale del Diario: un riquadro per sezione, con un'anteprima di cosa c'è dentro */
 const ICO_D = { film: "film", libro: "libro", serie: "serie", compleanno: "torta", esame: "laurea", acquisto: "euro" };
+/* stati di film, libri e serie: "" = visto / letto */
+const STATI_C = {
+  film: [["", "Visti"], ["da vedere", "Da vedere"]],
+  serie: [["", "Viste"], ["in corso", "Sto guardando"], ["da vedere", "Da vedere"]],
+  libro: [["", "Letti"], ["in corso", "Sto leggendo"], ["da leggere", "Da leggere"]],
+};
+const STATO_UNO = { film: { "": "Visto", "da vedere": "Da vedere" }, serie: { "": "Vista", "in corso": "La sto guardando", "da vedere": "Da vedere" }, libro: { "": "Letto", "in corso": "Lo sto leggendo", "da leggere": "Da leggere" } };
+const coloreTitolo = (t) => COLORI[[...(t || "x")].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORI.length];
+/* copertina: l'immagine se c'è, altrimenti una locandina tipografica col titolo */
+const htmlCopertina = (x, cls = "") => {
+  const cop = x.extra?.copertina, ico = svg(ICO_D[x.tipo]);
+  return `<span class="thumb poster ${cop ? "con-cop" : "tipo"} ${cls}" style="--c:${coloreTitolo(x.titolo)}">${cop
+    ? `<img loading="lazy" src="${esc(cop)}" alt="" referrerpolicy="no-referrer" onerror="this.parentNode.classList.replace('con-cop','tipo');this.remove()">` : ""}
+    <span class="pt-tit">${esc(x.titolo)}</span>${x.autore ? `<span class="pt-aut">${esc(x.autore)}</span>` : ""}<span class="pt-ico">${ico}</span></span>`;
+};
 async function vistaDiarioMenu() {
   const tutte = await api("/api/diario");
   const di = (t) => tutte.filter((x) => x.tipo === t).sort((a, b) => (b.data || "").localeCompare(a.data || "") || b.id - a.id);
   const comp = di("compleanno").map((x) => ({ x, i: infoComp(x) })).sort((a, b) => a.i.g - b.i.g)[0];
-  const st = statEsami(di("esame")), bil = bilancio(di("acquisto")), inCorso = di("libro").find((x) => x.stato === "in corso");
-  const anno = String(new Date().getFullYear()), nAnno = (t) => di(t).filter((x) => (x.data || "").startsWith(anno)).length;
+  const st = statEsami(di("esame")), bil = bilancio(di("acquisto"));
+  const anno = String(new Date().getFullYear());
+  const fatti = (t) => di(t).filter((x) => !x.stato), nAnno = (t) => fatti(t).filter((x) => (x.data || "").startsWith(anno)).length;
+  const nomi = { film: "Film", libro: "Libri", serie: "Serie TV" }, verbi = { film: "visti", libro: "letti", serie: "viste" };
+  const tile = (t) => {
+    const l = fatti(t), conCop = l.filter((x) => x.extra?.copertina).slice(0, 3), primo = l[0];
+    return `<a class="cu-tile" href="#/diario/${t}" aria-label="${nomi[t]}: ${nAnno(t)} ${verbi[t]} nel ${anno}">
+      <span class="cu-pila">${conCop.length ? conCop.map((x, k) => `<span class="cu-c c${k}"><img src="${esc(x.extra.copertina)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.remove()"></span>`).join("")
+        : primo ? `<span class="cu-c c0">${htmlCopertina(primo)}</span>` : `<span class="cu-vuoto">${svg(ICO_D[t])}</span>`}</span>
+      <span class="cu-testo"><small>${nomi[t]}</small><b>${nAnno(t)}</b><i>${verbi[t]} nel ${anno}</i></span></a>`;
+  };
+  // cosa hai in corso o in lista: un tocco e ci arrivi
+  const ora = [
+    ...di("libro").filter((x) => x.stato === "in corso").slice(0, 2).map((x) => [x, "Stai leggendo"]),
+    ...di("serie").filter((x) => x.stato === "in corso").slice(0, 2).map((x) => [x, "Stai guardando"]),
+  ];
+  const lista = { film: di("film").filter((x) => x.stato === "da vedere").length, serie: di("serie").filter((x) => x.stato === "da vedere").length, libro: di("libro").filter((x) => x.stato === "da leggere").length };
   const sotto = {
-    film: di("film")[0] ? `Ultimo: ${di("film")[0].titolo}` : "I film che hai visto",
-    libro: inCorso ? `Stai leggendo: ${inCorso.titolo}` : di("libro")[0] ? `Ultimo: ${di("libro")[0].titolo}` : "I libri che hai letto",
-    serie: di("serie")[0] ? `Ultima: ${di("serie")[0].titolo}` : "Le serie che hai visto",
     compleanno: comp ? `${comp.x.titolo} · ${comp.i.quando.replace("🎉 ", "").toLowerCase()}` : "Non dimenticarne nessuno",
-    esame: st.n ? `Media ${dec(st.ponderata ?? st.media, 2)} · ${st.cfu} CFU` : "Voti, crediti e media",
+    esame: st.n ? `Media ${dec(st.ponderata ?? st.media, 2)} · ${st.cfu} CFU${st.daFare + st.inCorso ? ` · ${st.daFare + st.inCorso} da fare` : ""}` : st.daFare ? `${st.daFare} da fare` : "Voti, crediti e prossimi esami",
     acquisto: di("acquisto").length ? `Bilancio ${segno(Math.round(bil.saldo))}` : "Spese e rivendite",
   };
-  const recenti = tutte.filter((x) => ["film", "libro", "serie"].includes(x.tipo)).sort((a, b) => (b.data || "").localeCompare(a.data || "") || b.id - a.id).slice(0, 12);
-  const etichetta = { film: "Film", libro: "Libro", serie: "Serie" };
-  app.innerHTML = `<div class="top"><h1>Diario<small>La tua vita, in un posto solo</small></h1></div>
-    <div class="d-numeri"><div><small>Film nel ${anno}</small><b>${nAnno("film")}</b></div><div><small>Libri nel ${anno}</small><b>${nAnno("libro")}</b></div><div><small>Serie nel ${anno}</small><b>${nAnno("serie")}</b></div></div>
-    ${recenti.length ? `<div class="sezione"><h2>Visti e letti di recente</h2></div>
-      <div class="scaffale" id="scaffale">${recenti.map((x) => `<a class="libro-cop" href="#/diario/${x.tipo}"><span class="cop">${x.extra?.copertina ? `<img src="${esc(x.extra.copertina)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : svg(ICO_D[x.tipo])}<i>${etichetta[x.tipo]}</i></span>
-        <b>${esc(x.titolo)}</b><small>${x.data ? dataIt(x.data).replace(/ \d{4}$/, "") : ""}${x.voto ? " · " + "★".repeat(Math.round(x.voto)) : ""}</small></a>`).join("")}</div>` : ""}
-    <div class="sezione"><h2>Sezioni</h2></div>
-    <div class="lista dm-lista diario-menu">${Object.entries(TIPI_D).map(([k, v]) => `<a class="voce dm-tile" href="#/diario/${k}"><div class="thumb">${svg(ICO_D[k])}</div>
-      <div class="corpo"><div class="tit">${v.nome}</div><div class="sub">${esc(sotto[k])}</div></div><span class="dm-n">${di(k).length}</span><div class="dx">›</div></a>`).join("")}</div>`;
+  app.innerHTML = `<div class="top"><h1>Diario<small>Quello che vedi, leggi e studi</small></h1></div>
+    <div class="cultura">${["film", "libro", "serie"].map(tile).join("")}</div>
+    ${ora.length || lista.film + lista.serie + lista.libro ? `<div class="cu-ora">
+      ${ora.map(([x, et]) => `<a class="cu-in-corso" href="#/diario/${x.tipo}/in corso">${htmlCopertina(x, "mini")}<span><small>${et}</small><b>${esc(x.titolo)}</b></span></a>`).join("")}
+      ${Object.entries(lista).filter(([, n]) => n).map(([t, n]) => `<a class="chip" href="#/diario/${t}/${t === "libro" ? "da leggere" : "da vedere"}">${n} ${t === "libro" ? (n === 1 ? "libro da leggere" : "libri da leggere") : t === "film" ? `film da vedere` : `seri${n === 1 ? "e" : "e"} da vedere`}</a>`).join("")}</div>` : ""}
+    <div class="sezione"><h2>Studio e vita</h2></div>
+    <div class="lista dm-lista diario-menu">${["esame", "compleanno", "acquisto"].map((k) => `<a class="voce dm-tile" href="#/diario/${k}"><div class="thumb">${svg(ICO_D[k])}</div>
+      <div class="corpo"><div class="tit">${TIPI_D[k].nome}</div><div class="sub">${esc(sotto[k])}</div></div><span class="dm-n">${di(k).length}</span><div class="dx">›</div></a>`).join("")}</div>`;
+}
+
+/* ------------------------------------------------------------------ FILM, LIBRI, SERIE: una galleria di copertine */
+async function vistaCultura(tipo, statoScelto) {
+  const tutte = (await api(`/api/diario?tipo=${tipo}`)).sort((a, b) => (b.data || "").localeCompare(a.data || "") || b.id - a.id);
+  const stati = STATI_C[tipo], t = TIPI_D[tipo];
+  const stato = stati.some(([k]) => k === statoScelto) ? statoScelto : "";
+  const conta = (k) => tutte.filter((x) => (x.stato || "") === k).length;
+  const lista = tutte.filter((x) => (x.stato || "") === stato);
+  const anno = String(new Date().getFullYear()), voti = lista.filter((x) => x.voto).map((x) => x.voto);
+  const vuoti = {
+    "": `Ancora niente qui. Tocca <b>＋</b> quando hai finito ${tipo === "libro" ? "un libro" : tipo === "film" ? "un film" : "una serie"}, oppure scrivilo in chat.`,
+    "da vedere": `La tua lista è vuota. Hai sentito parlare di ${tipo === "film" ? "un film" : "una serie"} che vuoi vedere? Tocca <b>＋</b> e segnalo qui.`,
+    "da leggere": "La tua lista è vuota. Tocca <b>＋</b> per segnare un libro che vuoi leggere.",
+    "in corso": tipo === "libro" ? "Nessun libro in lettura. Quando ne inizi uno, segnalo qui." : "Nessuna serie in corso.",
+  };
+  app.innerHTML = `<div class="top"><a class="iconbtn" href="#/diario" aria-label="Diario">‹</a><h1>${t.nome}<small>${tutte.length ? `${conta("")} ${STATI_C[tipo][0][1].toLowerCase()}` : "Ancora vuoto"}</small></h1></div>
+    <div class="segmento cu-stati" role="tablist">${stati.map(([k, n]) => `<button type="button" role="tab" data-st="${k}" class="${k === stato ? "on" : ""}" aria-selected="${k === stato}">${n}${conta(k) ? ` <i>${conta(k)}</i>` : ""}</button>`).join("")}</div>
+    ${stato === "" && lista.length ? `<div class="cu-numeri"><span><b>${lista.filter((x) => (x.data || "").startsWith(anno)).length}</b> nel ${anno}</span>${voti.length ? `<span>voto medio <b>${dec(voti.reduce((a, b) => a + b, 0) / voti.length, 1)}</b> ★</span>` : ""}</div>` : ""}
+    ${lista.length ? `<div class="galleria" id="dl">${lista.map((x) => `<button type="button" class="voce cu-card" data-dv="${x.id}">${htmlCopertina(x)}
+        <span class="tit">${esc(x.titolo)}</span>
+        <span class="sub">${[tipo === "libro" && x.autore ? esc(x.autore) : "", stato === "" && x.voto ? `<span class="stelle-mini" aria-label="${x.voto} stelle su 5">${"★".repeat(x.voto)}</span>` : "", stato === "" && !x.voto && x.data ? dataIt(x.data).replace(/ \d{4}$/, "") : ""].filter(Boolean).join(" · ")}</span></button>`).join("")}</div>`
+      : `<div class="vuoto cu-vuoto-testo">${vuoti[stato]}</div>`}`;
+  $$(".cu-stati [data-st]").forEach((b) => (b.onclick = () => vistaCultura(tipo, b.dataset.st)));
+  const ricarica = () => vistaCultura(tipo, stato);
+  $("#dl") && ($("#dl").onclick = (e) => { const v = e.target.closest("[data-dv]"); if (v) modificaVoceDiario(lista.find((x) => x.id === +v.dataset.dv), ricarica); });
+  cercaCopertineMancanti(tutte, ricarica);
+  const b = document.createElement("button"); b.className = "fab"; b.setAttribute("aria-label", `Aggiungi a ${stati.find(([k]) => k === stato)[1]}`); b.innerHTML = "<span>＋</span>";
+  b.onclick = () => modificaVoceDiario({ tipo, stato, data: stato ? null : oggiIso(), extra: {} }, ricarica); app.appendChild(b);
 }
 /* ------------------------------------------------------------------ ESAMI: libretto, prossimi esami, superati */
 const cfuObiettivo = () => +(memo.get("cfu-laurea") || 180);
@@ -3280,7 +3339,10 @@ function modificaEsame(x, dopo) {
 }
 
 async function vistaDiario(tipo) {
-  if (tipo === "esame") return vistaEsami();
+  const [base, sotto] = String(tipo || "").split("/");
+  if (base === "esame") return vistaEsami();
+  if (STATI_C[base]) return vistaCultura(base, sotto == null ? undefined : decodeURIComponent(sotto));
+  tipo = base;
   tipo = TIPI_D[tipo] ? tipo : "film";
   const tutte = await api("/api/diario");
   const conta = (t) => tutte.filter((x) => x.tipo === t).length;
@@ -3403,7 +3465,7 @@ function graficoVita(el, diario) {
 function htmlBilancio(b, filtro) {
   return `<div class="bilancio">
     <div class="bil-top"><div><div class="bil-et">Bilancio complessivo</div><div class="bil-num ${b.saldo >= 0 ? "su" : "giu"}">${segno(b.saldo)}</div>
-      <div class="bil-sub">Spesi ${euro(b.speso)} · incassati ${euro(b.incassato)}</div></div><div class="bil-ico">💶</div></div>
+      <div class="bil-sub">Spesi ${euro(b.speso)} · incassati ${euro(b.incassato)}</div></div><div class="bil-ico">${svg("euro")}</div></div>
     <div class="bil-griglia">
       <div><div class="bil-et">Comprato e rivenduto</div><div class="bil-n ${b.guadagno >= 0 ? "su" : "giu"}">${segno(b.guadagno)}</div><div class="bil-sub">${b.nRiv} cos${b.nRiv === 1 ? "a" : "e"}: ${euro(b.spesoRiv)} → ${euro(b.incassatoRiv)}</div></div>
       <div><div class="bil-et">Ancora da vendere</div><div class="bil-n">${euro(b.magazzino)}</div><div class="bil-sub">${b.nMag} cos${b.nMag === 1 ? "a" : "e"} pagat${b.nMag === 1 ? "a" : "e"}</div></div>
@@ -3424,23 +3486,41 @@ function htmlStatEsami(st) {
 function modificaVoceDiario(x, dopo) {
   if (x.tipo === "esame") return modificaEsame(x, dopo);
   if (x.tipo === "acquisto") return modificaVoceSpeciale(x, dopo);
-  const comp = x.tipo === "compleanno", t = TIPI_D[x.tipo];
-  let voto = x.voto || 0;
+  const comp = x.tipo === "compleanno", t = TIPI_D[x.tipo], cultura = !!STATI_C[x.tipo];
+  let voto = x.voto || 0, stato = x.stato || "";
   const cop = x.extra?.copertina;
-  const v = foglio(`<h3>${t.ico} ${x.id ? esc(x.titolo) : comp ? "Nuovo compleanno" : "Aggiungi " + t.nome.toLowerCase()} ${xBtn}</h3>
-    ${x.id && !comp ? `<div class="scheda-cop"><button type="button" id="cambia-cop" class="cop-grande">${cop ? `<img src="${esc(cop)}" alt="" referrerpolicy="no-referrer">` : `<span>${t.ico}</span>`}<i>🖼️ ${cop ? "Cambia" : "Aggiungi"} copertina</i></button></div>` : ""}<form id="fd">
-    <label class="campo"><span>${comp ? "Nome" : "Titolo"}</span><input type="text" name="titolo" value="${esc(x.titolo || "")}" required placeholder="${comp ? "Es. Marco Rossi" : ""}"></label>
+  const nuovoTit = { film: "Nuovo film", libro: "Nuovo libro", serie: "Nuova serie", compleanno: "Nuovo compleanno" }[x.tipo];
+  const v = foglio(`<h3>${x.id ? esc(x.titolo) : nuovoTit} ${xBtn}</h3>
+    ${x.id && !comp ? `<div class="scheda-cop"><button type="button" id="cambia-cop" class="cop-grande">${cop ? `<img src="${esc(cop)}" alt="" referrerpolicy="no-referrer">` : htmlCopertina(x)}<i>${cop ? "Cambia copertina" : "Scegli la copertina"}</i></button></div>` : ""}<form id="fd">
+    <label class="campo"><span>${comp ? "Nome" : "Titolo"}</span><input type="text" name="titolo" value="${esc(x.titolo || "")}" required placeholder="${comp ? "Es. Marco Rossi" : x.tipo === "libro" ? "Es. Il nome della rosa" : x.tipo === "film" ? "Es. Interstellar" : "Es. The Bear"}" autocomplete="off"></label>
     ${comp ? `<div class="riga"><label class="campo"><span>Giorno</span><select name="giorno">${Array.from({ length: 31 }, (_, i) => `<option ${x.giorno === i + 1 ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label>
       <label class="campo" style="flex:2"><span>Mese</span><select name="mese">${MESI_L.map((m, i) => `<option value="${i + 1}" ${x.mese === i + 1 ? "selected" : ""}>${m}</option>`).join("")}</select></label>
       <label class="campo"><span>Anno <i class="muted">(facolt.)</i></span><input type="number" name="anno" inputmode="numeric" min="1900" max="2100" value="${x.anno || ""}"></label></div>`
-    : `${x.tipo === "libro" ? `<label class="campo"><span>Autore</span><input type="text" name="autore" value="${esc(x.autore || "")}"></label>
-        <label class="campo"><span>Stato</span><select name="stato"><option value="">Letto</option><option value="in corso" ${x.stato === "in corso" ? "selected" : ""}>Sto leggendo</option><option value="da leggere" ${x.stato === "da leggere" ? "selected" : ""}>Da leggere</option></select></label>` : ""}
-      <label class="campo"><span>${x.tipo === "libro" ? "Quando" : "Visto il"}</span><input type="date" name="data" value="${esc(x.data || "")}"></label>
-      <div class="campo"><span>Voto</span><div class="stelle-input" id="si">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-s="${n}">★</button>`).join("")}</div></div>
-      <label class="campo"><span>Commento</span><textarea name="commento" placeholder="Cosa ti è piaciuto? Con chi l'hai visto?">${esc(x.commento || "")}</textarea></label>`}
+    : `${x.tipo === "libro" ? `<label class="campo"><span>Autore</span><input type="text" name="autore" value="${esc(x.autore || "")}" autocomplete="off"></label>` : ""}
+      ${cultura ? `<div class="campo"><span>A che punto sei</span><div class="segmento ${STATI_C[x.tipo].length === 3 ? "tre" : ""}" id="stato-sc">${STATI_C[x.tipo].map(([k]) => `<button type="button" data-st="${k}">${STATO_UNO[x.tipo][k]}</button>`).join("")}</div></div>` : ""}
+      <div id="solo-fatto">
+        <label class="campo"><span id="et-quando">${x.tipo === "libro" ? "Finito il" : "Visto il"}</span><input type="date" name="data" value="${esc(x.data || "")}"></label>
+        <div class="campo"><span>Quanto ti è piaciuto</span><div class="stelle-input" id="si">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-s="${n}" aria-label="${n} stell${n === 1 ? "a" : "e"}">★</button>`).join("")}</div></div>
+      </div>
+      <label class="campo"><span>Note <i class="muted">(facoltativo)</i></span><textarea name="commento" placeholder="${x.tipo === "libro" ? "Una frase che ti è rimasta, a chi lo consiglieresti…" : "Cosa ti è piaciuto? Con chi l'hai visto? Chi te l'ha consigliato?"}">${esc(x.commento || "")}</textarea></label>`}
     <button class="btn block">Salva</button>
-    ${x.id ? `<button type="button" class="btn danger block" id="del" style="margin-top:8px">🗑️ Elimina</button>` : ""}
-    ${x.id && comp ? `<button type="button" class="btn sec block" id="cal1" style="margin-top:8px">📲 Promemoria ogni anno nel Calendario</button>` : ""}</form>`);
+    ${x.id ? `<button type="button" class="btn danger block" id="del" style="margin-top:8px">Elimina</button>` : ""}
+    ${x.id && comp ? `<button type="button" class="btn sec block" id="cal1" style="margin-top:8px">Promemoria ogni anno nel Calendario</button>` : ""}</form>`);
+  const mostraStato = () => {
+    if (!cultura) return;
+    $$("#stato-sc button", v).forEach((b) => b.classList.toggle("on", b.dataset.st === stato));
+    $("#solo-fatto", v).hidden = stato === "da vedere" || stato === "da leggere";
+    $("#et-quando", v).textContent = stato === "in corso" ? (x.tipo === "libro" ? "Iniziato il" : "Iniziata il") : x.tipo === "libro" ? "Finito il" : "Visto il";
+  };
+  if (cultura) {
+    $("#stato-sc", v).onclick = (ev) => {
+      const b = ev.target.closest("[data-st]"); if (!b) return;
+      stato = b.dataset.st;
+      if (!stato && !v.querySelector("[name=data]").value) v.querySelector("[name=data]").value = oggiIso();
+      mostraStato();
+    };
+    mostraStato();
+  }
   $("#cambia-cop", v) && ($("#cambia-cop", v).onclick = () => { v.chiudi(); sceltaCopertina(x, dopo); });
 
   const disegnaStelle = () => $$("#si button", v).forEach((b) => b.classList.toggle("on", +b.dataset.s <= voto));
@@ -3448,13 +3528,14 @@ function modificaVoceDiario(x, dopo) {
   $("#fd", v).onsubmit = async (e) => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
-    const dati = { ...x, ...d, voto: comp ? null : voto || null, giorno: d.giorno ? +d.giorno : null, mese: d.mese ? +d.mese : null, anno: d.anno ? +d.anno : null };
-    try { await api(x.id ? `/api/diario/${x.id}` : "/api/diario", { method: x.id ? "PUT" : "POST", json: dati }); v.remove(); toast("✅ Salvato"); dopo && dopo(); }
+    const lista = stato === "da vedere" || stato === "da leggere";
+    const dati = { ...x, ...d, stato: cultura ? stato : x.stato || "", data: lista ? null : d.data ?? x.data, voto: comp || lista ? null : voto || null, giorno: d.giorno ? +d.giorno : null, mese: d.mese ? +d.mese : null, anno: d.anno ? +d.anno : null };
+    try { await api(x.id ? `/api/diario/${x.id}` : "/api/diario", { method: x.id ? "PUT" : "POST", json: dati }); v.remove(); toast("Salvato"); dopo && dopo(); }
     catch (err) { toast("⚠️ " + err.message); }
   };
   $("#del", v) && ($("#del", v).onclick = async () => {
-    if (!(await conferma(`Eliminare “${x.titolo}”?`))) return;
-    await api(`/api/diario/${x.id}`, { method: "DELETE" }); v.remove(); toast("🗑️ Eliminato"); dopo && dopo();
+    if (!(await conferma(`Eliminare ${x.titolo}?`, "Elimina", "Lo togli dal diario."))) return;
+    await api(`/api/diario/${x.id}`, { method: "DELETE" }); v.remove(); toast("Eliminato"); dopo && dopo();
   });
   $("#cal1", v) && ($("#cal1", v).onclick = () => apriIcsCompleanni([x]));
 }
@@ -3912,13 +3993,13 @@ async function rispondi(testo) {
 function benvenuto(forza) {
   if (!forza && memo.get("benvenuto")) return;
   const pagine = [
-    ["", "Benvenuto in LifeApp", "La tua app personale per documenti, scadenze, visite e password."],
-    ["🗂️", "Tutti i tuoi documenti, in ordine", "Bollo, assicurazioni, analisi, patente, bollette: ogni cosa nella sua cartella, già pronta."],
-    ["📷", "Aggiungere è facilissimo", "Fotografa un foglio o scegli un file. LifeApp ti suggerisce dove metterlo e ti ricorda quando scade."],
-    ["💬", "Raccontami la tua giornata", "Nella chat scrivi “stasera ho visto After” o “il 6 agosto è il compleanno di Marco”: salvo tutto io nel tuo diario e ti ricordo i compleanni ogni anno."],
-    ["🗓️", "Appuntamenti nel calendario", "Scrivi “il 16 dicembre dentista dalle 10 alle 11”: LifeApp capisce giorno e orario e lo mette nel Calendario dell'iPhone."],
-    LOC ? ["🔒", "Tutto resta sul tuo iPhone", "Niente cloud: i documenti sono salvati solo sul telefono. Ogni tanto fai un backup su File (te lo ricordo io)."]
-      : ["🔒", "Tutto resta a casa tua", "I documenti sono salvati sul tuo server, le password sono cifrate."],
+    ["", "Benvenuto in LifeApp", "La tua vita in ordine: impegni, documenti, allenamenti ed esami. In un'app sola, semplice da usare."],
+    ["agenda", "Gli impegni a colpo d'occhio", "In Home trovi il prossimo appuntamento e le prossime due settimane. Per aggiungerne uno tocca Appuntamento."],
+    ["pesi", "In palestra, un tocco per serie", "Tocca Inizia allenamento e scegli l'esercizio. Con + e − regoli peso e ripetizioni, poi Salva serie: il recupero parte da solo."],
+    ["laurea", "Esami e media sempre aggiornati", "Segna gli esami da dare e quelli passati, anche divisi in moduli e parti. La media conta un esame solo quando è finito tutto."],
+    ["archivio", "Documenti e scadenze", "Fotografa un foglio o scegli un file: lo metti nella cartella giusta e ti avviso prima che scada."],
+    LOC ? ["scudo", "Tutto resta sul tuo iPhone", "Niente cloud: i dati sono salvati solo sul telefono. Ogni tanto fai un backup in File, te lo ricordo io."]
+      : ["scudo", "Tutto resta a casa tua", "I documenti sono salvati sul tuo server e le password sono cifrate."],
   ];
   let i = 0;
   const v = document.createElement("div");
@@ -3926,7 +4007,7 @@ function benvenuto(forza) {
   const chiudi = () => { memo.set("benvenuto", "1"); v.remove(); };
   const disegna = () => {
     const [ico, tit, txt] = pagine[i];
-    v.innerHTML = `<div class="bv-box">${ico ? `<div class="bv-ico">${ico}</div>` : `<img class="logo" src="static/icona.svg" alt="">`}
+    v.innerHTML = `<div class="bv-box" aria-live="polite">${ico ? `<div class="bv-ico">${svg(ico)}</div>` : `<img class="logo" src="static/icona.svg" alt="">`}
       <h1>${tit}</h1><p>${txt}</p>
       <div class="punti">${pagine.map((_, k) => `<span class="${k === i ? "on" : ""}"></span>`).join("")}</div>
       <button class="btn block" id="bv-av">${i === pagine.length - 1 ? "Inizia" : "Avanti"}</button>
