@@ -451,7 +451,7 @@
     note: String(c.note || "").slice(0, 300), creata: String(c.creata || new Date().toISOString()).slice(0, 30), usata: +c.usata || 0 }));
 
   /* ------------------------------------------------------------ diario */
-  const TIPI = ["film", "libro", "serie", "compleanno", "esame", "acquisto", "allenamento", "peso", "corsa"];
+  const TIPI = ["film", "libro", "serie", "compleanno", "esame", "acquisto", "allenamento", "peso", "corsa", "dafare"];
   const numero = (v) => (v === "" || v == null || isNaN(+v) ? null : Math.round(+v * 100) / 100);
   function normExtra(tipo, e) {
     e = e || {};

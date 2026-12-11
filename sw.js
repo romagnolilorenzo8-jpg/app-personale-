@@ -1,5 +1,5 @@
 // Fa funzionare LifeApp anche senza connessione (generato da tools/crea_versione_iphone.py)
-const CACHE = "scrigno-b9dcdb7ef4";
+const CACHE = "scrigno-5b7106005f";
 const FILE = ["./", "index.html", "manifest.webmanifest", "static/app.css", "static/app.js", "static/barcode.min.js", "static/chat.js", "static/copertine.js", "static/grafici.js", "static/icona-180.png", "static/icona-192.png", "static/icona-512.png", "static/icona.svg", "static/lifeapp.ico", "static/locale.js", "static/meteo.js", "static/nlp.js", "static/qrcode.js", "static/zxing.min.js"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILE))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== CACHE).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
