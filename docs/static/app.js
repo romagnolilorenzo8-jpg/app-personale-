@@ -2017,7 +2017,7 @@ async function vistaAltroLocale() {
   ${htmlAspetto()}
 
   <div class="gruppo-tit">Copertine</div>
-  <div class="lista"><label class="voce switch-voce"><div class="thumb ic">${svg("immagine")}</div><div class="corpo"><div class="tit">Copertine automatiche</div><div class="sub">Invia solo il titolo a Wikipedia, Open Library e Apple Books</div></div>
+  <div class="lista"><label class="voce switch-voce"><div class="thumb ic">${svg("immagine")}</div><div class="corpo"><div class="tit">Copertine automatiche</div><div class="sub">Invia solo il titolo a Wikipedia/Wikidata, TVMaze, Open Library e Apple Books</div></div>
     <span class="switch"><input type="checkbox" id="cop-auto" ${copertineAttive() ? "checked" : ""}></span></label></div>
 
   <div class="gruppo-tit">Sicurezza</div>
@@ -3517,40 +3517,57 @@ async function vistaDiario(tipo) {
 /* ------------------------------------------------------------------ copertine automatiche */
 const copertineAttive = () => memo.get("copertine") !== "no";
 let cercandoCopertine = false;
+/* da cercare: mai cercata, oppure una locandina di film/serie trovata col vecchio metodo (spesso sbagliata) */
+const copertinaDaCercare = (x) => ["film", "libro", "serie"].includes(x.tipo) && (
+  (!x.extra?.copertina && !x.extra?.copertina_cercata) ||
+  (x.tipo !== "libro" && !x.extra?.copertina_da && /^https?:/.test(x.extra?.copertina || "")));
 async function cercaCopertineMancanti(lista, dopo) {
   if (!copertineAttive() || cercandoCopertine || !navigator.onLine) return;
-  const daFare = lista.filter((x) => ["film", "libro", "serie"].includes(x.tipo) && !x.extra?.copertina && !x.extra?.copertina_cercata).slice(0, 12);
+  const tutte = lista.filter(copertinaDaCercare), daFare = tutte.slice(0, 12);
   if (!daFare.length) return;
   cercandoCopertine = true;
-  let trovate = 0;
+  let trovate = 0, saltate = 0;
   try {
     for (const x of daFare) {
-      const c = await window.Copertine.cerca(x.tipo, x.titolo, x.autore);
-      if (c === null) continue;   // servizio non raggiungibile: riproverò la prossima volta
+      const c = await window.Copertine.migliore(x.tipo, x.titolo, x.autore);
+      if (c === null) { saltate++; continue; }   // servizio non raggiungibile: riproverò la prossima volta
       // rileggo la voce aggiornata, così non cancello un commento o un voto aggiunto nel frattempo
       const ora = (await api(`/api/diario?tipo=${x.tipo}`, { fresco: true })).find((y) => y.id === x.id);
-      if (!ora || ora.extra?.copertina) continue;
-      await api(`/api/diario/${x.id}`, { method: "PUT", json: { ...ora, extra: { ...(ora.extra || {}), copertina: c[0]?.url || null, copertina_cercata: true } } });
-      if (c[0]) trovate++;
-      await window.Copertine.attesa(400);
+      if (!ora || !copertinaDaCercare(ora)) continue;
+      // meglio la locandina col titolo che una copertina sbagliata: se non sono sicuro non metto niente
+      await api(`/api/diario/${x.id}`, { method: "PUT", json: { ...ora, extra: { ...(ora.extra || {}), copertina: c ? c.url : null, copertina_cercata: true, copertina_da: "auto" } } });
+      trovate++;
+      await window.Copertine.attesa(800);
     }
   } finally { cercandoCopertine = false; }
   if (trovate && dopo && location.hash.startsWith("#/diario") && !$(".velo")) dopo();
 }
+
 function sceltaCopertina(x, dopo) {
-  const v = foglio(`<h3>🖼️ Copertina · ${esc(x.titolo)} ${xBtn}</h3><p class="muted small" style="margin-top:-8px">Cerco su Wikipedia${x.tipo === "libro" ? ", Open Library e Apple Books" : ""}… tocca quella giusta.</p>
-    <div class="copertine" id="cop-lista"><div class="muted small">Ricerca in corso…</div></div>
+  const libro = x.tipo === "libro";
+  const v = foglio(`<h3>🖼️ Copertina · ${esc(x.titolo)} ${xBtn}</h3>
+    <form id="cop-cerca" class="cop-cerca"><input type="search" id="cop-q" value="${esc(x.titolo)}" autocomplete="off" enterkeyhint="search" aria-label="Cerca"><button class="btn sec">Cerca</button></form>
+    <p class="muted small" style="margin:6px 0 10px">${libro ? "Puoi aggiungere l'autore." : "Se è quello sbagliato aggiungi l'anno, es. “Dune 1984”."} Tocca quella giusta.</p>
+    <div class="copertine cop-scelta" id="cop-lista"><div class="muted small">Ricerca in corso…</div></div>
     <div class="riga" style="margin-top:12px"><button class="btn sec" id="cop-foto">📷 Usa una mia foto</button>${x.extra?.copertina ? `<button class="btn danger" id="cop-togli">Togli</button>` : ""}</div>`);
   const salva = async (url) => {
-    await api(`/api/diario/${x.id}`, { method: "PUT", json: { ...x, extra: { ...(x.extra || {}), copertina: url, copertina_cercata: true } } });
+    await api(`/api/diario/${x.id}`, { method: "PUT", json: { ...x, extra: { ...(x.extra || {}), copertina: url, copertina_cercata: true, copertina_da: "scelta" } } });
     v.chiudi(); toast(url ? "🖼️ Copertina aggiornata" : "Copertina tolta"); if (dopo) dopo();
   };
-  window.Copertine.cerca(x.tipo, x.titolo, x.autore).then((c) => {
-    c = c || [];
-    $("#cop-lista", v).innerHTML = c.length ? c.map((k, i) => `<button data-i="${i}" title="${esc(k.fonte)}"><img src="${esc(k.url)}" alt="" referrerpolicy="no-referrer" onerror="this.parentNode.remove()"></button>`).join("")
-      : `<div class="muted small">Non ho trovato copertine${navigator.onLine ? "" : " (sei senza connessione)"}. Puoi usare una tua foto.</div>`;
-    $$("#cop-lista [data-i]", v).forEach((b) => (b.onclick = () => salva(c[+b.dataset.i].url)));
-  });
+  let giro = 0;
+  const cerca = (testo) => {
+    const mio = ++giro;
+    $("#cop-lista", v).innerHTML = `<div class="muted small">Ricerca in corso…</div>`;
+    window.Copertine.cerca(x.tipo, testo, x.autore).then((c) => {
+      if (mio !== giro) return;
+      c = c || [];
+      $("#cop-lista", v).innerHTML = c.length ? c.map((k, i) => `<button type="button" data-i="${i}"><img src="${esc(k.url)}" alt="" referrerpolicy="no-referrer" onerror="this.parentNode.remove()"><small>${esc(k.fonte)}</small></button>`).join("")
+        : `<div class="muted small">Non ho trovato copertine${navigator.onLine ? ". Prova con il titolo originale o con l'anno" : " (sei senza connessione)"}. Puoi anche usare una tua foto.</div>`;
+      $$("#cop-lista [data-i]", v).forEach((b) => (b.onclick = () => salva(c[+b.dataset.i].url)));
+    });
+  };
+  cerca(x.titolo);
+  $("#cop-cerca", v).onsubmit = (e) => { e.preventDefault(); const t = $("#cop-q", v).value.trim(); if (t) { $("#cop-q", v).blur(); cerca(t); } };
   $("#cop-foto", v).onclick = () => {
     const inp = $("#file-input"); inp.value = ""; inp.accept = "image/*"; inp.removeAttribute("capture");
     inp.onchange = async () => { if (inp.files[0]) salva(await window.Copertine.riduci(inp.files[0])); };
@@ -3672,7 +3689,13 @@ function modificaVoceDiario(x, dopo) {
     const d = Object.fromEntries(new FormData(e.target));
     const lista = stato === "da vedere" || stato === "da leggere";
     const dati = { ...x, ...d, stato: cultura ? stato : x.stato || "", data: lista ? null : d.data ?? x.data, voto: comp || lista ? null : voto || null, giorno: d.giorno ? +d.giorno : null, mese: d.mese ? +d.mese : null, anno: d.anno ? +d.anno : null };
-    try { await api(x.id ? `/api/diario/${x.id}` : "/api/diario", { method: x.id ? "PUT" : "POST", json: dati }); v.remove(); toast("Salvato"); dopo && dopo(); }
+    // titolo cambiato: la copertina trovata da sola non vale più, la ricerco per il nuovo titolo
+    const ricerca = x.id && ["film", "libro", "serie"].includes(x.tipo) && d.titolo && d.titolo.trim() !== x.titolo && x.extra?.copertina_da !== "scelta" && !/^data:/.test(x.extra?.copertina || "");
+    if (ricerca) dati.extra = { ...(x.extra || {}), copertina: null, copertina_cercata: false, copertina_da: "auto" };
+    try {
+      const r = await api(x.id ? `/api/diario/${x.id}` : "/api/diario", { method: x.id ? "PUT" : "POST", json: dati }); v.remove(); toast("Salvato"); dopo && dopo();
+      if (ricerca) cercaCopertineMancanti([{ ...dati, ...(r && r.id ? r : {}) }], dopo);
+    }
     catch (err) { toast("⚠️ " + err.message); }
   };
   $("#del", v) && ($("#del", v).onclick = async () => {

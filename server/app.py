@@ -1269,7 +1269,10 @@ def _norm_extra(tipo: str, e: dict | None) -> dict:
         return {k: v for k, v in (("peso", peso), ("vita", vita), ("grasso", grasso)) if v}
     if tipo in ("film", "libro", "serie"):
         cop = e.get("copertina")
-        return {"copertina": cop if isinstance(cop, str) and len(cop) < 400000 else None, "copertina_cercata": bool(e.get("copertina_cercata"))}
+        r = {"copertina": cop if isinstance(cop, str) and len(cop) < 400000 else None, "copertina_cercata": bool(e.get("copertina_cercata"))}
+        if e.get("copertina_da") in ("auto", "scelta"):
+            r["copertina_da"] = e["copertina_da"]
+        return r
     return {}
 
 
