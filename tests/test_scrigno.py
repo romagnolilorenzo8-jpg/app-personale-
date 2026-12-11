@@ -266,3 +266,9 @@ def test_esami_a_parti_e_da_fare():
     assert da_fare.status_code == 200 and da_fare.json()["extra"] == {"voto": None, "lode": False, "cfu": 9}
     assert c.post("/api/diario", json={"tipo": "esame", "titolo": "Inglese", "extra": {"esito": "da fare", "cfu": 3}}).status_code == 200
     assert c.post("/api/diario", json={"tipo": "esame", "titolo": "X", "extra": {"voto": 12}}).status_code == 400
+
+    # le cose da fare stanno nel diario: si aggiungono e si spuntano
+    r = c.post("/api/diario", json={"tipo": "dafare", "titolo": "Imparare lo spagnolo", "data": "2027-03-31"})
+    assert r.status_code == 200
+    assert c.put(f"/api/diario/{r.json()['id']}", json={**r.json(), "stato": "fatto"}).status_code == 200
+    assert [y["stato"] for y in c.get("/api/diario?tipo=dafare").json()] == ["fatto"]

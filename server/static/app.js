@@ -558,6 +558,83 @@ function collegaFiltriApp(el, dopo) {
 const vociProssime = (l) => l.map((a) => { const g = GRUPPI_APP[gruppoDi(a.categoria)];
   return { tipo: "app", data: a.inizio.slice(0, 10), ora: a.tutto_il_giorno ? "" : oraDa(a.inizio), titolo: a.titolo, ico: a.icona || g.ico, col: g.col, etichetta: g.nome, rif: a }; });
 
+/* ------------------------------------------------------------------ LA GIORNATA: 24 ore, con gli impegni colorati */
+const ORA_PX = 42;
+/* gli appuntamenti giorno per giorno (quelli di più giorni compaiono in ognuno) */
+function appPerGiorno(lista) {
+  const m = {};
+  lista.forEach((a) => { let d = a.inizio.slice(0, 10); const f = (a.fine || a.inizio).slice(0, 10); for (let i = 0; i < 62 && d <= f; i++) { (m[d] ||= []).push(a); d = piuGiorni(d, 1); } });
+  return m;
+}
+/* minuti occupati nel giorno g: null se è "tutto il giorno" */
+function fasciaApp(a, g) {
+  if (a.tutto_il_giorno || !a.inizio.includes("T")) return null;
+  const d0 = a.inizio.slice(0, 10), fine = a.fine && a.fine.includes("T") ? a.fine : null, d1 = fine ? fine.slice(0, 10) : d0;
+  const da = d0 < g ? 0 : minutiDi(oraDa(a.inizio));
+  let al = d1 > g ? 1440 : fine ? minutiDi(oraDa(fine)) : da + 60;
+  if (d0 < g && d1 > g) return null;   // dura tutto il giorno
+  if (al <= da) al = Math.min(1440, da + 30);
+  return { da, al };
+}
+const testoNote = (t) => String(t || "").replace(/^Documento in LifeApp$/, "").trim();
+function htmlGiornata(g, lista, { frecce = true } = {}) {
+  const d = new Date(g + "T00:00"), rel = giorniA(g);
+  const quando = rel === 0 ? "Oggi" : rel === 1 ? "Domani" : rel === -1 ? "Ieri" : "";
+  const tutto = [], ore = [];
+  lista.forEach((a) => { const f = fasciaApp(a, g); if (f) ore.push({ a, ...f }); else tutto.push(a); });
+  ore.sort((x, y) => x.da - y.da || y.al - x.al);
+  // impegni sovrapposti: uno accanto all'altro
+  let gruppo = [], fineGruppo = -1;
+  const chiudi = () => { const n = Math.max(...gruppo.map((x) => x.col + 1)); gruppo.forEach((x) => (x.n = n)); gruppo = []; };
+  ore.forEach((x) => {
+    if (x.da >= fineGruppo && gruppo.length) chiudi();
+    const occupate = gruppo.filter((y) => y.al > x.da).map((y) => y.col);
+    x.col = 0; while (occupate.includes(x.col)) x.col++;
+    gruppo.push(x); fineGruppo = Math.max(fineGruppo, x.al);
+  });
+  if (gruppo.length) chiudi();
+  const minuti = ore.reduce((t, x) => t + (x.al - x.da), 0);
+  const riassunto = !lista.length ? "Giornata libera" : [ore.length ? `${ore.length} impegn${ore.length === 1 ? "o" : "i"} · ${minuti >= 60 ? `${dec(minuti / 60, minuti % 60 ? 1 : 0)} or${minuti === 60 ? "a" : "e"}` : `${minuti} min`}` : "", tutto.length ? `${tutto.length} avvis${tutto.length === 1 ? "o" : "i"}` : ""].filter(Boolean).join(" · ");
+  const col = (a) => GRUPPI_APP[gruppoDi(a.categoria)].col;
+  const dett = (a) => [a.luogo ? esc(a.luogo) : "", testoNote(a.note) ? esc(testoNote(a.note)) : ""].filter(Boolean);
+  const adesso = new Date(), oraMin = adesso.getHours() * 60 + adesso.getMinutes();
+  return `<div class="giornata" data-giorno="${g}">
+    <div class="gg-testa">
+      <div class="gg-titolo"><b>${GIORNI[d.getDay()][0].toUpperCase() + GIORNI[d.getDay()].slice(1)} ${d.getDate()} ${MESI_L[d.getMonth()]}</b>${quando ? ` <span class="tag">${quando}</span>` : ""}<small>${riassunto}</small></div>
+      ${frecce ? `<button type="button" class="gg-freccia" data-gg="-1" aria-label="Giorno prima">‹</button><button type="button" class="gg-freccia" data-gg="1" aria-label="Giorno dopo">›</button>` : ""}
+      <button type="button" class="gg-piu" id="cg-nuovo" aria-label="Aggiungi un impegno">${svg("piu")}</button>
+    </div>
+    ${tutto.length ? `<div class="gg-tutto"><div class="gg-et">Tutto il giorno</div>${tutto.map((a) => `<div class="cg-app gg-avviso ${a.completato ? "fatto" : ""}" data-app="${a.id}" style="--c:${col(a)}">
+        <button type="button" class="cg-spunta" data-fatto="${a.id}" aria-label="${a.completato ? "Segna come da fare" : "Segna come fatto"}">${a.completato ? "✓" : ""}</button>
+        <div class="cg-corpo"><b>${esc(a.titolo)}${a.allegati ? ` <i class="clip">📎${a.allegati}</i>` : ""}</b><span>${[GRUPPI_APP[gruppoDi(a.categoria)].nome, ...dett(a)].join(" · ")}</span></div><span class="dx">›</span></div>`).join("")}</div>` : ""}
+    ${!lista.length ? `<button type="button" class="cg-vuoto" id="cg-vuoto"><b>Giornata libera</b><span class="small muted">Tocca per aggiungere un impegno</span></button>`
+    : `<div class="gg-ore" style="--ora:${ORA_PX}px" role="list" aria-label="Le 24 ore della giornata">
+      ${Array.from({ length: 24 }, (_, h) => `<button type="button" class="gg-ora" data-ora="${h}" aria-label="Aggiungi alle ${h}:00"><span>${String(h).padStart(2, "0")}</span></button>`).join("")}
+      ${ore.map(({ a, da, al, col: c, n }) => {
+        const alto = Math.max(22, ((al - da) / 60) * ORA_PX - 2), basso = alto < 40;
+        return `<div role="listitem" class="gg-ev cg-app ${a.completato ? "fatto" : ""} ${basso ? "basso" : ""}" data-app="${a.id}" style="--c:${col(a)};top:${(da / 60) * ORA_PX + 1}px;height:${alto}px;--col:${c};--n:${n}">
+          <b>${esc(a.titolo)}${a.allegati ? ` <i class="clip">📎${a.allegati}</i>` : ""}</b>
+          <span>${hhmm(da)}–${al >= 1440 ? "24:00" : hhmm(al)}${dett(a).length ? " · " + dett(a)[0] : ""}</span>${dett(a)[1] && alto > 62 ? `<i>${dett(a)[1]}</i>` : ""}</div>`;
+      }).join("")}
+      ${rel === 0 ? `<div class="gg-adesso" style="top:${(oraMin / 60) * ORA_PX}px" aria-hidden="true"></div>` : ""}
+    </div>`}
+  </div>`;
+}
+/* i tocchi dentro la giornata: frecce, ore vuote, spunte, impegni */
+async function toccoGiornata(e, { g, lista, cambia, dopo }) {
+  const fr = e.target.closest("[data-gg]"); if (fr) { cambia(piuGiorni(g, +fr.dataset.gg)); return true; }
+  if (e.target.closest("#cg-nuovo, #cg-vuoto")) { schedaAppuntamento({ inizio: g }, dopo); return true; }
+  const sp = e.target.closest("[data-fatto]");
+  if (sp) {
+    const a = lista.find((x) => x.id === +sp.dataset.fatto); a.completato = !a.completato;
+    await api(`/api/appuntamenti/${a.id}`, { method: "PUT", json: a });
+    toast(a.completato ? "Fatto: resta nel calendario" : "Di nuovo da fare"); dopo(); return true;
+  }
+  const v = e.target.closest("[data-app]"); if (v) { schedaAppuntamento(lista.find((a) => a.id === +v.dataset.app), dopo); return true; }
+  const o = e.target.closest("[data-ora]"); if (o) { schedaAppuntamento({ inizio: `${g}T${String(o.dataset.ora).padStart(2, "0")}:00` }, dopo); return true; }
+  return false;
+}
+
 /* ================================================================== HOME */
 const GIORNI_HOME = 15, MAX_HOME = 5;
 function htmlProssimiColore(lista) {   // un filo del colore della categoria, il resto sobrio
@@ -618,10 +695,9 @@ async function vistaHome() {
     </div>
     <div class="home-griglia">
       <div class="col">
-        <div class="sezione"><h2>Prossimi appuntamenti</h2><button class="link-btn" id="h-nuovo">Nuovo</button></div>
-        <div id="h-app"></div>
-        <div class="sezione"><h2>Calendario</h2><a href="#/agenda">Apri</a></div>
+        <div class="sezione"><h2>La tua giornata</h2><a href="#/agenda">Calendario</a></div>
         ${htmlDueSettimane(tuttiApp)}
+        <div class="cal-giorno h-giornata" id="h-giorno" aria-live="polite"></div>
       </div>
       <div class="col">
         <div class="sezione"><h2>Le mie carte</h2><a href="#/carte">${carte.length ? "Tutte" : "Apri"}</a></div>
@@ -643,33 +719,23 @@ async function vistaHome() {
     if (h === "app") schedaAppuntamento({}, render);
     if (h === "pw") location.hash = "#/password";
   };
-  $("#h-nuovo").onclick = () => schedaAppuntamento({}, render);
   $("#h-pross").onclick = () => schedaAppuntamento(prossimo || {}, render);
-  $("#h-cal").onclick = (e) => { const b = e.target.closest("[data-g]"); if (!b) return; cal.giorno = b.dataset.g; cal.mese = cal.giorno.slice(0, 7); location.hash = "#/agenda"; };
+  // la giornata scelta resta qui in Home: tocca un giorno o usa le frecce
+  const perG = appPerGiorno(tuttiApp);
+  const disegnaGiorno = () => {
+    const g = S.giornoHome, l = (perG[g] || []).slice().sort((x, y) => x.inizio.localeCompare(y.inizio));
+    $("#h-giorno").innerHTML = htmlGiornata(g, l);
+    $$("#h-cal .cal-d").forEach((x) => x.classList.toggle("sel", x.dataset.g === g));
+  };
+  const cambia = (g) => { S.giornoHome = g; disegnaGiorno(); };
+  if (!S.giornoHome || S.giornoHome < lunedi(oggiIso()) || S.giornoHome > piuGiorni(lunedi(oggiIso()), 13)) S.giornoHome = oggiIso();
+  $("#h-cal").onclick = (e) => { const b = e.target.closest("[data-g]"); if (b) cambia(b.dataset.g); };
+  $("#h-giorno").onclick = (e) => toccoGiornata(e, { g: S.giornoHome, lista: perG[S.giornoHome] || [], cambia, dopo: render });
+  disegnaGiorno();
   $("#h-carte").onclick = (e) => {
     if (e.target.closest("#h-nuova-carta")) return aggiungiCarta(null, render);
     const b = e.target.closest("[data-carta]"); if (b) mostraCarta(carte.find((c) => c.id === b.dataset.carta), render);
   };
-  // appuntamenti con i filtri
-  let visibili = [];
-  const disegnaApp = () => {
-    // in Home solo i prossimi 15 giorni, al massimo 5 impegni (il resto è nel Calendario)
-    const on = filtriApp(), conte = {}, limite = piuGiorni(oggiIso(), GIORNI_HOME);
-    const vicini = appts.filter((a) => !a.completato && a.inizio.slice(0, 10) <= limite);
-    vicini.forEach((a) => { const k = gruppoDi(a.categoria); conte[k] = (conte[k] || 0) + 1; });
-    const scelti = vicini.filter((a) => on.includes(gruppoDi(a.categoria)));
-    visibili = vociProssime(scelti.slice(0, MAX_HOME));
-    const altri = scelti.length - visibili.length;
-    $("#h-app").innerHTML = htmlFiltriApp(conte) + (!on.length ? `<div class="card vuoto-mini">Hai spento tutte le categorie: tocca quelle che vuoi vedere.</div>`
-      : visibili.length ? htmlProssimiColore(visibili) + `<a class="h-tutti" href="#/agenda">${altri > 0 ? `+ ${altri === 1 ? "1 altro" : `altri ${altri}`} nei prossimi ${GIORNI_HOME} giorni · ` : ""}Apri il calendario ›</a>`
-      : `<button class="card vuoto-mini" id="h-vuoto">Niente nei prossimi ${GIORNI_HOME} giorni${on.length < Object.keys(GRUPPI_APP).length ? " in queste categorie" : ""}. <b>Aggiungi un appuntamento</b></button>`);
-  };
-  collegaFiltriApp($("#h-app"), disegnaApp);
-  $("#h-app").addEventListener("click", (e) => {
-    if (e.target.closest("#h-vuoto")) return schedaAppuntamento({}, render);
-    const v = e.target.closest("[data-pc]"); if (v) schedaAppuntamento(visibili[+v.dataset.pc].rif, render);
-  });
-  disegnaApp();
   // ricerca nei documenti mentre scrivi
   const q = $("#q"), ris = $("#q-ris");
   let tq;
@@ -1235,7 +1301,7 @@ async function vistaAgenda() {
   const rigaApp = (a) => {
     const gr = GRUPPI_APP[gruppoDi(a.categoria)];
     return `<div class="cg-app ${a.completato ? "fatto" : ""}" data-app="${a.id}" style="--c:${gr.col}"><button type="button" class="cg-spunta" data-fatto="${a.id}" aria-label="${a.completato ? "Segna come da fare" : "Segna come completato"}">${a.completato ? "✓" : ""}</button><div class="cg-ora">${a.tutto_il_giorno ? "tutto il giorno" : `${oraDa(a.inizio)}<small>${oraDa(a.fine)}</small>`}</div>
-      <div class="cg-corpo"><b>${esc(a.titolo)}${a.allegati ? ` <i class="clip">📎${a.allegati}</i>` : ""}</b><span>${gr.nome}${a.luogo ? " · " + esc(a.luogo) : ""}</span></div><span class="dx">›</span></div>`;
+      <div class="cg-corpo"><b>${esc(a.titolo)}${a.allegati ? ` <i class="clip">📎${a.allegati}</i>` : ""}</b><span>${[gr.nome, a.luogo ? esc(a.luogo) : "", testoNote(a.note) ? esc(testoNote(a.note)) : ""].filter(Boolean).join(" · ")}</span></div><span class="dx">›</span></div>`;
   };
   /* elenco: da oggi in avanti, raggruppato per giorno */
   const disegnaElenco = () => {
@@ -1247,15 +1313,14 @@ async function vistaAgenda() {
     }).join("") : `<button class="cg-vuoto" id="cg-vuoto"><b>Nessun impegno in arrivo</b><span class="small muted">Tocca per aggiungere un appuntamento</span></button>`;
   };
   const disegnaGiorno = () => {
-    const g = cal.giorno, l = (mappa[g] || []).slice().sort((a, b) => a.inizio.localeCompare(b.inizio)), d = new Date(g + "T00:00"), rel = giorniA(g);
-    const fascia = (a) => { if (a.tutto_il_giorno || a.inizio.slice(0, 10) !== g) return "tutto"; const h = +oraDa(a.inizio).slice(0, 2); return h < 6 ? "notte" : h < 12 ? "mattina" : h < 18 ? "pomeriggio" : "sera"; };
-    const quando = rel === 0 ? "Oggi" : rel === 1 ? "Domani" : rel === -1 ? "Ieri" : "";
-    $("#cal-giorno").innerHTML = `<div class="cg-testa"><div><b>${GIORNI[d.getDay()][0].toUpperCase() + GIORNI[d.getDay()].slice(1)} ${d.getDate()} ${MESI_L[d.getMonth()]}</b>${quando ? ` <span class="tag">${quando}</span>` : ""}
-        <div class="small muted">${l.length ? `${l.length} appuntament${l.length === 1 ? "o" : "i"}` : "Nessun appuntamento"}</div></div><button class="btn small" id="cg-nuovo">Aggiungi</button></div>
-      ${l.length ? FASCE.map(([k, ico, nome, da, a]) => {
-        const x = l.filter((y) => fascia(y) === k);
-        return x.length ? `<div class="fascia"><div class="fascia-tit">${nome}${da != null ? `<span>${String(da).padStart(2, "0")}–${String(a).padStart(2, "0")}</span>` : ""}</div>${x.map(rigaApp).join("")}</div>` : "";
-      }).join("") : `<button class="cg-vuoto" id="cg-vuoto"><b>Giornata libera</b><span class="small muted">Tocca per aggiungere un appuntamento</span></button>`}`;
+    const g = cal.giorno, l = (mappa[g] || []).slice().sort((a, b) => a.inizio.localeCompare(b.inizio));
+    $("#cal-giorno").innerHTML = htmlGiornata(g, l);
+  };
+  const vaiAlGiorno = (g) => {
+    cal.giorno = g;
+    if (g.slice(0, 7) !== cal.mese) { cal.mese = g.slice(0, 7); disegnaFiltri(); disegnaMese(); }
+    else $$("#cal-griglia .cal-d").forEach((x) => x.classList.toggle("sel", x.dataset.g === g));
+    disegnaGiorno();
   };
   const vai = (delta) => { const [y, m] = cal.mese.split("-").map(Number); cal.mese = isoLocale(new Date(y, m - 1 + delta, 1)).slice(0, 7); disegnaFiltri(); disegnaMese(); };
   $("#cal-prima").onclick = () => vai(-1);
@@ -1265,17 +1330,12 @@ async function vistaAgenda() {
     const b = e.target.closest("[data-v]"); if (!b || b.dataset.v === cal.vista) return;
     cal.vista = b.dataset.v; memo.set("cal-vista", cal.vista); vistaAgenda();
   };
-  $("#cal-griglia").onclick = (e) => {
-    const b = e.target.closest("[data-g]"); if (!b) return;
-    cal.giorno = b.dataset.g;
-    if (cal.giorno.slice(0, 7) !== cal.mese) { cal.mese = cal.giorno.slice(0, 7); disegnaFiltri(); disegnaMese(); }
-    else $$("#cal-griglia .cal-d").forEach((x) => x.classList.toggle("sel", x === b));
-    disegnaGiorno();
-  };
+  $("#cal-griglia").onclick = (e) => { const b = e.target.closest("[data-g]"); if (b) vaiAlGiorno(b.dataset.g); };
   let x0 = null;   // scorri a destra/sinistra per cambiare mese
   $("#calendario").addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; }, { passive: true });
   $("#calendario").addEventListener("touchend", (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 55) vai(dx < 0 ? 1 : -1); });
   collegaFiltriApp($("#cal-filtri"), () => { mappa = perGiorno(); disegnaFiltri(); disegnaMese(); disegnaGiorno(); disegnaElenco(); });
+  $("#cal-giorno").onclick = (e) => toccoGiornata(e, { g: cal.giorno, lista: tutti, cambia: vaiAlGiorno, dopo: vistaAgenda });
   const tocco = async (e) => {
     if (e.target.closest("#cg-nuovo, #cg-vuoto")) return schedaAppuntamento({ inizio: cal.giorno }, vistaAgenda);
     const sp = e.target.closest("[data-fatto]");
@@ -1286,7 +1346,7 @@ async function vistaAgenda() {
     }
     const v = e.target.closest("[data-app]"); if (v) schedaAppuntamento(tutti.find((a) => a.id === +v.dataset.app), vistaAgenda);
   };
-  $("#cal-giorno").onclick = tocco; $("#cal-elenco").onclick = tocco;
+  $("#cal-elenco").onclick = tocco;
   $("#collega").onclick = () => apriCalendarioIphone(vistaAgenda);
   const b = document.createElement("button"); b.className = "fab"; b.innerHTML = "<span>＋</span>"; b.setAttribute("aria-label", "Nuovo appuntamento");
   b.onclick = () => schedaAppuntamento({ inizio: cal.giorno }, vistaAgenda); app.appendChild(b);
@@ -3106,7 +3166,14 @@ async function vistaDiarioMenu() {
     esame: st.n ? `Media ${dec(st.ponderata ?? st.media, 2)} · ${st.cfu} CFU${st.daFare + st.inCorso ? ` · ${st.daFare + st.inCorso} da fare` : ""}` : st.daFare ? `${st.daFare} da fare` : "Voti, crediti e prossimi esami",
     acquisto: di("acquisto").length ? `Bilancio ${segno(Math.round(bil.saldo))}` : "Spese e rivendite",
   };
-  app.innerHTML = `<div class="top"><h1>Diario<small>Quello che vedi, leggi e studi</small></h1></div>
+  const daFare = ordinaDaFare(di("dafare")), nFatte = di("dafare").length - daFare.length;
+  app.innerHTML = `<div class="top"><h1>Diario<small>Quello che vuoi fare, vedi, leggi e studi</small></h1></div>
+    <section class="df-card" id="df" aria-label="Cose da fare">
+      <div class="df-card-testa"><h2>Cose da fare</h2><a href="#/diario/dafare">${daFare.length > 4 ? `Tutte e ${daFare.length}` : nFatte ? "Vedi anche le fatte" : "Apri"}</a></div>
+      ${daFare.length ? `<div class="df-lista">${daFare.slice(0, 4).map(htmlVoceDaFare).join("")}</div>` : ""}
+      <form class="df-agg"><input type="text" id="df-nuovo" placeholder="${daFare.length ? "Aggiungi un'altra cosa…" : "Cosa vuoi fare? Es. Un viaggio a Lisbona"}" autocomplete="off" enterkeyhint="done" aria-label="Nuova cosa da fare"><button class="btn" aria-label="Aggiungi">${svg("piu")}</button></form>
+    </section>
+    <div class="sezione"><h2>Film, libri e serie</h2></div>
     <div class="cultura">${["film", "libro", "serie"].map(tile).join("")}</div>
     ${ora.length || lista.film + lista.serie + lista.libro ? `<div class="cu-ora">
       ${ora.map(([x, et]) => `<a class="cu-in-corso" href="#/diario/${x.tipo}/in corso">${htmlCopertina(x, "mini")}<span><small>${et}</small><b>${esc(x.titolo)}</b></span></a>`).join("")}
@@ -3114,6 +3181,80 @@ async function vistaDiarioMenu() {
     <div class="sezione"><h2>Studio e vita</h2></div>
     <div class="lista dm-lista diario-menu">${["esame", "compleanno", "acquisto"].map((k) => `<a class="voce dm-tile" href="#/diario/${k}"><div class="thumb">${svg(ICO_D[k])}</div>
       <div class="corpo"><div class="tit">${TIPI_D[k].nome}</div><div class="sub">${esc(sotto[k])}</div></div><span class="dm-n">${di(k).length}</span><div class="dx">›</div></a>`).join("")}</div>`;
+  collegaDaFare($("#df"), di("dafare"), async (o) => { await vistaDiarioMenu(); if (o?.fuoco) $("#df-nuovo").focus(); });
+}
+
+/* ------------------------------------------------------------------ COSE DA FARE: i tuoi progetti e le cose che vuoi fare */
+const ordinaDaFare = (l) => l.filter((x) => x.stato !== "fatto").sort((a, b) => (a.data || "9999").localeCompare(b.data || "9999") || a.id - b.id);
+function entroTesto(d) {
+  const g = giorniA(d);
+  return g < 0 ? ["scaduta", `doveva essere entro il ${dataIt(d).replace(/ \d{4}$/, "")}`] : g === 0 ? ["vicina", "entro oggi"] : g === 1 ? ["vicina", "entro domani"]
+    : g <= 7 ? ["vicina", `entro ${GIORNI[new Date(d + "T00:00").getDay()]}`] : ["", `entro il ${dataIt(d).replace(new RegExp(` ${new Date().getFullYear()}$`), "")}`];
+}
+const htmlVoceDaFare = (x) => {
+  const e = x.data && x.stato !== "fatto" ? entroTesto(x.data) : null;
+  return `<div class="df-voce ${x.stato === "fatto" ? "fatta" : ""}" data-df="${x.id}">
+    <button type="button" class="df-spunta" data-spunta="${x.id}" aria-label="${x.stato === "fatto" ? `Rimetti da fare: ${esc(x.titolo)}` : `Fatto: ${esc(x.titolo)}`}">${svg("spunta")}</button>
+    <button type="button" class="df-corpo"><b>${esc(x.titolo)}</b>${e || x.commento ? `<span>${e ? `<em class="${e[0]}">${e[1]}</em>` : ""}${e && x.commento ? " · " : ""}${x.commento ? esc(x.commento) : ""}</span>` : ""}</button></div>`;
+};
+/* aggiunta veloce, spunta e modifica: uguali in Diario e nella pagina Cose da fare */
+function collegaDaFare(el, lista, dopo) {
+  const f = $(".df-agg", el);
+  f && (f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const i = $("input", f), t = i.value.trim(); if (!t) { i.focus(); return; }
+    await api("/api/diario", { method: "POST", json: { tipo: "dafare", titolo: t, data: null, stato: "" } });
+    toast("Aggiunta alle cose da fare"); dopo({ fuoco: true });
+  });
+  el.addEventListener("click", async (ev) => {
+    const sp = ev.target.closest("[data-spunta]");
+    if (sp) {
+      const x = lista.find((y) => y.id === +sp.dataset.spunta), fatta = x.stato !== "fatto";
+      sp.closest(".df-voce").classList.toggle("fatta", fatta); navigator.vibrate?.(10);
+      await api(`/api/diario/${x.id}`, { method: "PUT", json: { ...x, stato: fatta ? "fatto" : "", extra: { ...(x.extra || {}), fatta_il: fatta ? oggiIso() : null } } });
+      if (fatta) toast("Fatto! Bravo"); setTimeout(dopo, fatta ? 450 : 0); return;
+    }
+    const v = ev.target.closest(".df-corpo"); if (v) schedaDaFare(lista.find((y) => y.id === +v.closest("[data-df]").dataset.df), dopo);
+  });
+}
+function schedaDaFare(x, dopo) {
+  const v = foglio(`<h3>${x.id ? "Cosa da fare" : "Nuova cosa da fare"} ${xBtn}</h3><form id="fdf">
+    <label class="campo"><span>Cosa vuoi fare</span><input type="text" name="titolo" value="${esc(x.titolo || "")}" required placeholder="Es. Imparare lo spagnolo" autocomplete="off"></label>
+    <label class="campo"><span>Entro quando <i class="muted">(facoltativo)</i></span><input type="date" name="data" value="${esc(x.data || "")}"></label>
+    <div class="pronti df-quando">${[["Questa settimana", 6 - ((new Date().getDay() + 6) % 7)], ["Questo mese", null], ["Tra 3 mesi", 91]].map(([n, gg]) => `<button type="button" class="chip" data-gg="${gg ?? "mese"}">${n}</button>`).join("")}</div>
+    <label class="campo"><span>Note <i class="muted">(facoltativo)</i></span><textarea name="commento" placeholder="Perché ti va, da dove iniziare, chi coinvolgere…">${esc(x.commento || "")}</textarea></label>
+    <button class="btn block">Salva</button>
+    ${x.id ? `<button type="button" class="btn sec block" id="df-stato" style="margin-top:8px">${x.stato === "fatto" ? "Rimetti da fare" : "Segna come fatta"}</button>
+      <button type="button" class="btn danger block" id="df-del" style="margin-top:8px">Elimina</button>` : ""}</form>`);
+  const f = $("#fdf", v);
+  $(".df-quando", v).onclick = (e) => {
+    const b = e.target.closest("[data-gg]"); if (!b) return;
+    const o = new Date(); f.data.value = b.dataset.gg === "mese" ? isoLocale(new Date(o.getFullYear(), o.getMonth() + 1, 0)) : piuGiorni(oggiIso(), +b.dataset.gg);
+  };
+  const salva = async (extra = {}) => {
+    const dati = { ...x, tipo: "dafare", titolo: f.titolo.value.trim(), data: f.data.value || null, commento: f.commento.value.trim(), stato: x.stato || "", ...extra };
+    if (!dati.titolo) { toast("Scrivi cosa vuoi fare"); return; }
+    await api(x.id ? `/api/diario/${x.id}` : "/api/diario", { method: x.id ? "PUT" : "POST", json: dati }); v.chiudi(); toast("Salvato"); dopo();
+  };
+  f.onsubmit = (e) => { e.preventDefault(); salva(); };
+  $("#df-stato", v) && ($("#df-stato", v).onclick = () => salva({ stato: x.stato === "fatto" ? "" : "fatto" }));
+  $("#df-del", v) && ($("#df-del", v).onclick = async () => {
+    if (!(await conferma(`Eliminare “${x.titolo}”?`, "Elimina", "La togli dalle cose da fare."))) return;
+    await api(`/api/diario/${x.id}`, { method: "DELETE" }); v.chiudi(); toast("Eliminata"); dopo();
+  });
+}
+async function vistaDaFare(opz = {}) {
+  const tutte = await api("/api/diario?tipo=dafare"), aperte = ordinaDaFare(tutte);
+  const fatte = tutte.filter((x) => x.stato === "fatto").sort((a, b) => (b.extra?.fatta_il || "").localeCompare(a.extra?.fatta_il || "") || b.id - a.id);
+  app.innerHTML = `<div class="top"><a class="iconbtn" href="#/diario" aria-label="Diario">‹</a><h1>Cose da fare<small>${aperte.length ? `${aperte.length} da fare${fatte.length ? ` · ${fatte.length} fatt${fatte.length === 1 ? "a" : "e"}` : ""}` : "Le cose che vuoi fare, prima o poi"}</small></h1></div>
+    <div id="df">
+      <form class="df-agg"><input type="text" id="df-nuovo" placeholder="Cosa vuoi fare? Es. Rinnovare il passaporto" autocomplete="off" enterkeyhint="done" aria-label="Nuova cosa da fare"><button class="btn" aria-label="Aggiungi">${svg("piu")}</button></form>
+      ${aperte.length ? `<div class="df-lista">${aperte.map(htmlVoceDaFare).join("")}</div>`
+        : `<div class="vuoto-mini df-vuoto">${fatte.length ? "Hai fatto tutto. Scrivi qui sopra la prossima idea." : "Scrivi qui sopra un progetto, un'idea, un viaggio, un corso: quando l'hai fatto, toccane il cerchio."}</div>`}
+      ${fatte.length ? `<details class="df-fatte"><summary>Fatte <span>${fatte.length}</span></summary><div class="df-lista">${fatte.map(htmlVoceDaFare).join("")}</div></details>` : ""}
+    </div>`;
+  collegaDaFare($("#df"), tutte, (o) => vistaDaFare(o || {}));
+  if (opz.fuoco) $("#df-nuovo").focus();
 }
 
 /* ------------------------------------------------------------------ FILM, LIBRI, SERIE: una galleria di copertine */
@@ -3341,6 +3482,7 @@ function modificaEsame(x, dopo) {
 async function vistaDiario(tipo) {
   const [base, sotto] = String(tipo || "").split("/");
   if (base === "esame") return vistaEsami();
+  if (base === "dafare") return vistaDaFare();
   if (STATI_C[base]) return vistaCultura(base, sotto == null ? undefined : decodeURIComponent(sotto));
   tipo = base;
   tipo = TIPI_D[tipo] ? tipo : "film";

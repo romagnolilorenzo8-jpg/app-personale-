@@ -1159,7 +1159,7 @@ def _ev_ics(r) -> dict:
 
 
 # ======================================================================= diario
-TIPI_DIARIO = ("film", "libro", "serie", "compleanno", "esame", "acquisto", "allenamento", "peso", "corsa")
+TIPI_DIARIO = ("film", "libro", "serie", "compleanno", "esame", "acquisto", "allenamento", "peso", "corsa", "dafare")
 
 
 class VoceDiario(BaseModel):
