@@ -514,7 +514,7 @@
     }
     if (["film", "libro", "serie"].includes(tipo)) {
       const cop = typeof e.copertina === "string" && e.copertina.length < 400000 ? e.copertina : null;
-      return { copertina: cop, copertina_cercata: !!e.copertina_cercata };
+      return { copertina: cop, copertina_cercata: !!e.copertina_cercata, ...(["auto", "scelta"].includes(e.copertina_da) ? { copertina_da: e.copertina_da } : {}) };
     }
     return {};
   }

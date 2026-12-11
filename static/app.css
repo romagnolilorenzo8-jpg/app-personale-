@@ -1414,3 +1414,11 @@ button.voce .dx { font-size: 20px; color: var(--accent); }
 .corpo-numeri > :nth-child(n+3) { border-top: 1px solid var(--line); }
 .corpo-numeri > .corpo-dato:active { background: var(--card2); }
 .corpo-numeri small + b + small, .corpo-numeri b + small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* scelta della copertina: ricerca + titolo e anno sotto ogni locandina */
+.cop-cerca { display: flex; gap: 8px; }
+.cop-cerca input { flex: 1; min-width: 0; }
+.cop-scelta button { aspect-ratio: auto; display: flex; flex-direction: column; background: none; border: 0; text-align: left; gap: 5px; }
+.cop-scelta button img { aspect-ratio: 2 / 3; height: auto; border-radius: 8px; border: 2px solid transparent; background: var(--fill); }
+.cop-scelta button:hover img, .cop-scelta button:active img { border-color: var(--accent); }
+.cop-scelta small { font-size: 11px; line-height: 1.25; color: var(--muted, #888); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
