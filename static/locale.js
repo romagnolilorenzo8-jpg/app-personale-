@@ -314,6 +314,7 @@
     }
     a.titolo = a.titolo.trim();
     a.completato = !!a.completato;
+    a.avviso = a.avviso === "" || a.avviso == null || !Number.isFinite(+a.avviso) || +a.avviso < -1440 || +a.avviso > 43200 ? null : Math.round(+a.avviso);
     a.doc = Number.isInteger(+a.doc) && +a.doc > 0 ? +a.doc : null;
     return a;
   }
@@ -321,18 +322,26 @@
   /* ------------------------------------------------------------ calendario .ics */
   const esc = (s) => String(s || "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
   const utc = (local) => new Date(local).toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
+  /* l'ora scritta col fuso dentro il file: l'anteprima dell'iPhone mostra l'ora italiana, non GMT */
+  const ROMA = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone === "Europe/Rome"; } catch (e) { return false; } })();
+  const VTZ = ["BEGIN:VTIMEZONE", "TZID:Europe/Rome",
+    "BEGIN:DAYLIGHT", "TZOFFSETFROM:+0100", "TZOFFSETTO:+0200", "TZNAME:CEST", "DTSTART:19700329T020000", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU", "END:DAYLIGHT",
+    "BEGIN:STANDARD", "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100", "TZNAME:CET", "DTSTART:19701025T030000", "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU", "END:STANDARD", "END:VTIMEZONE"];
+  const locale = (l) => (l.length === 16 ? l + ":00" : l).replace(/[-:]/g, "").slice(0, 15);
+  const ora = (campo, l) => (ROMA ? `${campo};TZID=Europe/Rome:${locale(l)}` : `${campo}:${locale(l)}`);   // altrove: ora "del posto" del telefono
+  const trigger = (m) => (m >= 0 ? `TRIGGER:-PT${m}M` : `TRIGGER:PT${-m}M`);
   function ics(eventi) {
-    const r = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//LifeApp//IT", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
+    const r = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//LifeApp//IT", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", ...(ROMA ? VTZ : [])];
     for (const a of eventi) {
       r.push("BEGIN:VEVENT", `UID:${a.uid}`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`, `SUMMARY:${esc((a.icona ? a.icona + " " : "") + a.titolo)}`);
       if (a.tutto_il_giorno) {
         const fine = new Date(a.fine + "T00:00:00Z"); fine.setUTCDate(fine.getUTCDate() + 1);
         r.push(`DTSTART;VALUE=DATE:${a.inizio.replace(/-/g, "")}`, `DTEND;VALUE=DATE:${fine.toISOString().slice(0, 10).replace(/-/g, "")}`);
-      } else r.push(`DTSTART:${utc(a.inizio)}`, `DTEND:${utc(a.fine)}`);
+      } else r.push(ora("DTSTART", a.inizio), ora("DTEND", a.fine));
       if (a.luogo) r.push(`LOCATION:${esc(a.luogo)}`);
       if (a.note) r.push(`DESCRIPTION:${esc(a.note)}`);
-      for (const min of a.tutto_il_giorno ? [720] : [1440, 60])
-        r.push("BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(a.titolo)}`, `TRIGGER:-PT${min}M`, "END:VALARM");
+      // avviso solo se l'ho scelto io nell'appuntamento
+      if (a.avviso != null && a.avviso !== "") r.push("BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(a.titolo)}`, trigger(+a.avviso), "END:VALARM");
       r.push("END:VEVENT");
     }
     r.push("END:VCALENDAR");
