@@ -61,6 +61,12 @@ def test_flusso_completo():
     cal = c.get("/api/impostazioni").json()["token_calendario"]
     ics = anon.get(f"/calendario/{cal}.ics").text
     assert "BEGIN:VEVENT" in ics and "Dentista" in ics
+    # ora col fuso di Roma (l'anteprima dell'iPhone non deve mostrare GMT) e nessun avviso se non lo scelgo
+    assert "T100000" in ics and "TZID=Europe/Rome" in ics and "VALARM" not in ics
+    a = c.post("/api/appuntamenti", json={"titolo": "Revisione auto", "inizio": "2026-12-20T06:00", "fine": "2026-12-20T07:00", "avviso": 1440}).json()
+    assert a["avviso"] == 1440
+    uno = c.get(f"/api/appuntamenti/{a['id']}.ics").text
+    assert "DTSTART;TZID=Europe/Rome:20261220T060000" in uno and uno.count("BEGIN:VALARM") == 1 and "TRIGGER:-PT1440M" in uno
     assert anon.get("/calendario/sbagliato.ics").status_code == 404
     # palestra: piu serie con pesi diversi nello stesso allenamento
     x = c.post("/api/diario", json={"tipo": "allenamento", "titolo": "Adductor machine", "data": "2026-11-20",

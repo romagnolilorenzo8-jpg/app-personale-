@@ -154,6 +154,8 @@ def init_db():
             con.execute("ALTER TABLE appuntamenti ADD COLUMN completato INTEGER DEFAULT 0")
         if "doc" not in col_app:
             con.execute("ALTER TABLE appuntamenti ADD COLUMN doc INTEGER")
+        if "avviso" not in col_app:
+            con.execute("ALTER TABLE appuntamenti ADD COLUMN avviso INTEGER")
         col_doc = {r["name"] for r in con.execute("PRAGMA table_info(documenti)")}
         if "app" not in col_doc:
             # biglietti/allegati che stanno solo dentro un appuntamento (non nell'archivio)
@@ -892,11 +894,12 @@ async def importa(request: Request, s: str = Depends(sessione)):
             if esiste:
                 mappa_app[a.get("id")] = esiste["id"]
                 continue
-            cur = con.execute("INSERT INTO appuntamenti (uid, titolo, inizio, fine, tutto_il_giorno, luogo, note, categoria, icona, creato, completato, doc) "
-                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (a.get("uid") or f"{uuid.uuid4()}@scrigno", a["titolo"], a["inizio"], a["fine"],
+            cur = con.execute("INSERT INTO appuntamenti (uid, titolo, inizio, fine, tutto_il_giorno, luogo, note, categoria, icona, creato, completato, doc, avviso) "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (a.get("uid") or f"{uuid.uuid4()}@scrigno", a["titolo"], a["inizio"], a["fine"],
                                                            int(bool(a.get("tutto_il_giorno"))), a.get("luogo") or "", a.get("note") or "",
                                                            a.get("categoria") or "altro", a.get("icona") or "📅", a.get("creato"),
-                                                           int(bool(a.get("completato"))), mappa_doc.get(a.get("doc"))))
+                                                           int(bool(a.get("completato"))), mappa_doc.get(a.get("doc")),
+                                                           a.get("avviso") if isinstance(a.get("avviso"), int) else None))
             mappa_app[a.get("id")] = cur.lastrowid
             n_app += 1
         for nid, vecchio in allegati.items():
@@ -1008,6 +1011,7 @@ class Appuntamento(BaseModel):
     icona: str = "📅"
     completato: bool = False
     doc: int | None = None
+    avviso: int | None = None   # minuti prima dell'inizio; None = nessun avviso
 
 
 def _norm_app(a: Appuntamento) -> Appuntamento:
@@ -1026,6 +1030,8 @@ def _norm_app(a: Appuntamento) -> Appuntamento:
         raise HTTPException(400, "Data o ora non valida")
     if not a.titolo.strip():
         raise HTTPException(400, "Titolo obbligatorio")
+    if a.avviso is not None and not -1440 <= a.avviso <= 60 * 24 * 30:
+        a.avviso = None
     return a
 
 
@@ -1078,10 +1084,10 @@ def _sincronizza_scadenza(con, did: int):
 def _inserisci(con, a: Appuntamento) -> dict:
     a = _norm_app(a)
     uid = f"{uuid.uuid4()}@scrigno"
-    cur = con.execute("INSERT INTO appuntamenti (uid, titolo, inizio, fine, tutto_il_giorno, luogo, note, categoria, icona, creato, completato, doc) "
-                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (uid, a.titolo.strip(), a.inizio, a.fine, int(a.tutto_il_giorno),
+    cur = con.execute("INSERT INTO appuntamenti (uid, titolo, inizio, fine, tutto_il_giorno, luogo, note, categoria, icona, creato, completato, doc, avviso) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (uid, a.titolo.strip(), a.inizio, a.fine, int(a.tutto_il_giorno),
                                                          a.luogo, a.note, a.categoria, a.icona,
-                                                         datetime.now(TZ).isoformat(timespec="seconds"), int(a.completato), a.doc))
+                                                         datetime.now(TZ).isoformat(timespec="seconds"), int(a.completato), a.doc, a.avviso))
     return _app_dict(con.execute("SELECT * FROM appuntamenti WHERE id=?", (cur.lastrowid,)).fetchone())
 
 
@@ -1135,8 +1141,8 @@ def modifica_appuntamento(aid: int, a: Appuntamento, _=Depends(sessione)):
     a = _norm_app(a)
     with db() as con:
         con.execute("UPDATE appuntamenti SET titolo=?, inizio=?, fine=?, tutto_il_giorno=?, luogo=?, note=?, "
-                    "categoria=?, icona=?, completato=? WHERE id=?", (a.titolo, a.inizio, a.fine, int(a.tutto_il_giorno), a.luogo,
-                                                                    a.note, a.categoria, a.icona, int(a.completato), aid))
+                    "categoria=?, icona=?, completato=?, avviso=? WHERE id=?", (a.titolo, a.inizio, a.fine, int(a.tutto_il_giorno), a.luogo,
+                                                                    a.note, a.categoria, a.icona, int(a.completato), a.avviso, aid))
     return {"ok": True}
 
 
@@ -1155,7 +1161,7 @@ def elimina_appuntamento(aid: int, _=Depends(sessione)):
 def _ev_ics(r) -> dict:
     return {"uid": r["uid"], "titolo": f"{r['icona']} {r['titolo']}".strip(), "inizio": r["inizio"],
             "fine": r["fine"], "tutto_il_giorno": bool(r["tutto_il_giorno"]), "luogo": r["luogo"],
-            "note": r["note"], "avvisi": [24 * 60, 60] if not r["tutto_il_giorno"] else [12 * 60]}
+            "note": r["note"], "avvisi": [] if r["avviso"] is None else [r["avviso"]]}
 
 
 # ======================================================================= diario

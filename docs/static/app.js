@@ -1327,12 +1327,16 @@ async function vistaAgenda() {
 
 /* ------------------------------------------------------------------ scheda appuntamento: nuovo o modifica, tutto a tocchi */
 const DURATE = [[30, "30 min"], [60, "1 ora"], [90, "1 h 30"], [120, "2 ore"], [180, "3 ore"]];
+/* avviso sul Calendario dell'iPhone: minuti prima dell'inizio, null = nessuno (negativo = dopo l'inizio, per i giorni interi) */
+const AVVISI_ORA = [[null, "Nessuno"], [0, "All'inizio"], [15, "15 min prima"], [30, "30 min prima"], [60, "1 ora prima"], [120, "2 ore prima"], [1440, "1 giorno prima"], [2880, "2 giorni prima"], [10080, "1 settimana prima"]];
+const AVVISI_GIORNO = [[null, "Nessuno"], [-540, "Il giorno stesso alle 9"], [900, "Il giorno prima alle 9"], [2340, "2 giorni prima alle 9"], [9540, "1 settimana prima alle 9"]];
+const testoAvviso = (m, tutto) => { if (m == null) return ""; const t = (tutto ? AVVISI_GIORNO : AVVISI_ORA).find((x) => x[0] === m); return t ? t[1] : m >= 0 ? `${m} min prima` : "il giorno stesso"; };
 const minutiDi = (t) => { const [h, m] = String(t || "0:0").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
 const hhmm = (n) => { n = Math.max(0, Math.min(23 * 60 + 59, n)); return `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`; };
 function schedaAppuntamento(a = {}, dopo) {
   const nuovo = !a.id;
   let gr = a.categoria ? gruppoDi(a.categoria) : memo.get("ultima-cat-app") && GRUPPI_APP[memo.get("ultima-cat-app")] ? memo.get("ultima-cat-app") : "personale";
-  let tutto = !!a.tutto_il_giorno, capito = null, completato = !!a.completato;
+  let tutto = !!a.tutto_il_giorno, capito = null, completato = !!a.completato, avviso = a.avviso ?? null;
   const g0 = (a.inizio || oggiIso()).slice(0, 10), da0 = oraDa(a.inizio) || "09:00", al0 = oraDa(a.fine) || hhmm(minutiDi(da0) + 60);
   let durata = Math.max(15, minutiDi(al0) - minutiDi(da0));
   const v = foglio(`<h3>${nuovo ? "Nuovo appuntamento" : "Appuntamento"} ${xBtn}</h3>
@@ -1350,6 +1354,8 @@ function schedaAppuntamento(a = {}, dopo) {
       <div class="ap-chips" id="ap-durate">${DURATE.map(([m, t]) => `<button type="button" class="chip" data-m="${m}">${t}</button>`).join("")}</div>
     </div>
     <div class="ap-riepilogo" id="ap-riep"></div>
+    <div class="ap-et">🔔 Avviso sul Calendario</div>
+    <div class="ap-chips ap-avvisi" id="ap-avvisi"></div>
     <details class="ap-altro" ${a.luogo || a.note ? "open" : ""}><summary>📍 Luogo e note</summary>
       <label class="campo"><span>Dove</span><input type="text" id="ap-luogo" value="${esc(a.luogo || "")}" placeholder="Es. Studio dentistico, via Roma 12"></label>
       <label class="campo"><span>Note</span><input type="text" id="ap-note" value="${esc(a.note || "")}" placeholder="Es. portare le analisi"></label></details>
@@ -1378,7 +1384,14 @@ function schedaAppuntamento(a = {}, dopo) {
   q("#ap-cat").onclick = (e) => { const b = e.target.closest("[data-k]"); if (b) scegliGruppo(b.dataset.k); };
   q("#ap-giorni").onclick = (e) => { const b = e.target.closest("[data-g]"); if (!b) return; q("#ap-data").value = b.dataset.g; disegnaGiorni(); riepilogo(); };
   q("#ap-data").onchange = () => { disegnaGiorni(); riepilogo(); };
-  q("#ap-tutto").onclick = () => { tutto = !tutto; q("#ap-tutto").classList.toggle("on", tutto); q("#ap-ore").hidden = tutto; riepilogo(); };
+  const disegnaAvvisi = () => {
+    const l = tutto ? AVVISI_GIORNO : AVVISI_ORA;
+    if (avviso != null && !l.some((x) => x[0] === avviso)) avviso = null;   // passando da orario a giorno intero
+    q("#ap-avvisi").innerHTML = l.map(([m, t]) => `<button type="button" class="chip ${m === avviso ? "on" : ""}" data-av="${m ?? ""}">${t}</button>`).join("");
+  };
+  q("#ap-avvisi").onclick = (e) => { const b = e.target.closest("[data-av]"); if (!b) return; avviso = b.dataset.av === "" ? null : +b.dataset.av; disegnaAvvisi(); };
+  disegnaAvvisi();
+  q("#ap-tutto").onclick = () => { tutto = !tutto; q("#ap-tutto").classList.toggle("on", tutto); q("#ap-ore").hidden = tutto; disegnaAvvisi(); riepilogo(); };
   q("#ap-da").onchange = () => { q("#ap-al").value = hhmm(minutiDi(q("#ap-da").value) + durata); riepilogo(); };
   q("#ap-al").onchange = () => { const d = minutiDi(q("#ap-al").value) - minutiDi(q("#ap-da").value); if (d > 0) durata = d; riepilogo(); };
   q("#ap-durate").onclick = (e) => { const b = e.target.closest("[data-m]"); if (!b) return; durata = +b.dataset.m; q("#ap-al").value = hhmm(minutiDi(q("#ap-da").value) + durata); riepilogo(); };
@@ -1396,7 +1409,7 @@ function schedaAppuntamento(a = {}, dopo) {
       q("#ap-tit").value = r.titolo || q("#ap-tit").value;
       scegliGruppo(gruppoDi(r.categoria));
       q("#ap-data").value = r.data;
-      tutto = !!r.tutto_il_giorno; q("#ap-tutto").classList.toggle("on", tutto); q("#ap-ore").hidden = tutto;
+      tutto = !!r.tutto_il_giorno; q("#ap-tutto").classList.toggle("on", tutto); q("#ap-ore").hidden = tutto; disegnaAvvisi();
       if (!tutto && r.inizio) { q("#ap-da").value = oraDa(r.inizio) || q("#ap-da").value; q("#ap-al").value = oraDa(r.fine) || hhmm(minutiDi(q("#ap-da").value) + 60); durata = Math.max(15, minutiDi(q("#ap-al").value) - minutiDi(q("#ap-da").value)); }
       q("#ap-capito").textContent = "✨ Ho compilato i campi qui sotto: controlla e salva";
       disegnaGiorni(); riepilogo();
@@ -1436,7 +1449,7 @@ function schedaAppuntamento(a = {}, dopo) {
     const stesso = a.categoria && gruppoDi(a.categoria) === gr;
     const icona = stesso && a.icona ? a.icona : capito && gruppoDi(capito.categoria) === gr && capito.icona ? capito.icona : GRUPPI_APP[gr].ico;
     return { ...(nuovo ? {} : a), titolo: q("#ap-tit").value.trim(), categoria: stesso ? a.categoria : capito && gruppoDi(capito.categoria) === gr ? capito.categoria : gr, icona,
-      tutto_il_giorno: tutto, inizio: tutto ? g : `${g}T${da}`, fine: tutto ? g : `${g}T${al}`, luogo: q("#ap-luogo").value.trim(), note: q("#ap-note").value.trim(), completato };
+      tutto_il_giorno: tutto, inizio: tutto ? g : `${g}T${da}`, fine: tutto ? g : `${g}T${al}`, luogo: q("#ap-luogo").value.trim(), note: q("#ap-note").value.trim(), completato, avviso };
   };
   q("#ap-salva").onclick = async () => {
     const dati = leggi();
