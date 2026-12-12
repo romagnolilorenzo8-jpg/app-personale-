@@ -484,12 +484,17 @@ const istruzioniCal = () => `
   ${passo(1, `Apri l'app <b>Comandi Rapidi</b> (icona viola e rosa) → tocca <b>+</b> in alto a destra.`)}
   ${passo(2, `Tocca il nome in alto e chiamalo esattamente:${cod(CMD_CAL)}`)}
   ${passo(3, `Tocca <b>Aggiungi azione</b>, cerca <b>“Ottieni dizionario da”</b> e aggiungila. Deve dire: <i>Ottieni dizionario da <b>Input comando rapido</b></i>. Se c'è scritto “Ricevi … da”, imposta <b>Testo</b>.`)}
-  ${passo(4, `Cerca e aggiungi <b>“Aggiungi nuovo evento”</b> (Calendario). Tocca <b>Mostra di più</b>.`)}
-  ${passo(5, `Per ogni campo tocca il valore → <b>Seleziona variabile</b> → <b>Dizionario</b> → tocca di nuovo la variabile e scegli <b>Chiave</b>:<br>
-     • Titolo → chiave <b>titolo</b><br>• Data inizio → chiave <b>inizio</b><br>• Data fine → chiave <b>fine</b><br>• Posizione → chiave <b>luogo</b><br>• Note → chiave <b>note</b><br>
-     Imposta anche <b>Avviso: 1 giorno prima</b> (o come preferisci).`)}
-  ${passo(6, `Tocca <b>Fine</b>. Torna qui e premi <b>“Ho creato il comando”</b>: alla prima prova iPhone ti chiederà il permesso di usare il Calendario, tocca <b>Consenti sempre</b>.`)}
-  <p class="small muted">Se l'orario nel calendario risultasse sbagliato, nel passo 5 usa le chiavi <b>inizio_testo</b> e <b>fine_testo</b>.</p>`;
+  ${passo(4, `Ora prendi i 5 campi, <b>uno per volta</b>. Aggiungi l'azione <b>“Ottieni valore dizionario”</b> e falla diventare:<br>
+     <i>Ottieni <b>Valore</b> per <b>titolo</b> in <b>Dizionario</b></i><br>
+     Attento: l'ultima parola deve essere <b>Dizionario</b> (se c'è scritto “Valore dizionario”, toccalo e scegli <b>Dizionario</b>).<br>
+     Poi tocca il risultato dell'azione → <b>Rinomina</b> → scrivi <b>Titolo</b>.`)}
+  ${passo(5, `Ripeti il passo 4 altre 4 volte, ogni volta con un'azione <b>nuova</b>:<br>
+     • chiave <b>inizio</b> → rinomina <b>Inizio</b><br>• chiave <b>fine</b> → rinomina <b>Fine</b><br>• chiave <b>luogo</b> → rinomina <b>Luogo</b><br>• chiave <b>note</b> → rinomina <b>Note</b><br>
+     Così ogni campo ha il suo nome e cambiarne uno non cambia gli altri. <b>Non usare “Chiavi” o “Valori”</b>: sono l'elenco di tutti i campi insieme.`)}
+  ${passo(6, `Aggiungi <b>“Aggiungi nuovo evento”</b> (Calendario) e tocca la freccia per vedere tutti i campi. Per ognuno cancella quello che c'è, tocca <b>Seleziona variabile</b> e scegli quella col nome giusto: titolo → <b>Titolo</b>, inizio → <b>Inizio</b>, fine → <b>Fine</b>, Luogo → <b>Luogo</b>, Note → <b>Note</b>.<br>
+     Imposta <b>Avviso</b> (es. 1 giorno prima) e spegni <b>Mostra foglio di scrittura</b> se vuoi che lo salvi senza chiedere.`)}
+  ${passo(7, `Tocca <b>Fine</b>. Torna qui e premi <b>“Ho creato il comando”</b>: alla prima prova iPhone ti chiederà il permesso di usare il Calendario, tocca <b>Consenti sempre</b>.`)}
+  <p class="small muted">Se l'orario nel calendario risultasse sbagliato, al passo 5 usa le chiavi <b>inizio_testo</b> e <b>fine_testo</b>.</p>`;
 
 function configuraCalendario(a) {
   const v = foglio(`<h3>🗓️ Collega il Calendario ${xBtn}</h3>
