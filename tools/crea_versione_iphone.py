@@ -35,7 +35,7 @@ versione = hashlib.sha256(b"".join((DST / p).read_bytes() for p in file_app[1:])
 (DST / "sw.js").write_text(f"""// Fa funzionare LifeApp anche senza connessione (generato da tools/crea_versione_iphone.py)
 const CACHE = "scrigno-{versione}";
 const FILE = {json.dumps(file_app)};
-self.addEventListener("install", (e) => {{ e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILE))); self.skipWaiting(); }});
+self.addEventListener("install", (e) => {{ e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILE.map((f) => new Request(f, {{ cache: "reload" }}))))); self.skipWaiting(); }});
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== CACHE).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {{
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;

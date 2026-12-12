@@ -25,7 +25,6 @@ const GRUPPI_APP = {
 };
 const gruppoDi = (cat) => Object.keys(GRUPPI_APP).find((k) => GRUPPI_APP[k].cat.includes(cat)) || "altro";
 const COL_CAT = new Proxy({}, { get: (_, c) => GRUPPI_APP[gruppoDi(c)].col });
-const CMD_CAL = "LifeApp Calendario";
 const CMD_INVIA = "Invia a Scrigno";
 
 const S = { cartelle: [], byId: {}, figli: {}, daSmistare: 0, stato: null };
@@ -464,52 +463,16 @@ function isoConFuso(local) {
   const d = new Date(local), off = -d.getTimezoneOffset(), s = off >= 0 ? "+" : "-", a = Math.abs(off);
   return `${local.length === 16 ? local + ":00" : local}${s}${String(Math.floor(a / 60)).padStart(2, "0")}:${String(a % 60).padStart(2, "0")}`;
 }
-function datiComando(a) {
-  const i = a.tutto_il_giorno ? a.inizio + "T00:00" : a.inizio, f = a.tutto_il_giorno ? a.fine + "T23:59" : a.fine;
-  const testo = (x) => { const d = new Date(x); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()} ${x.slice(11, 16)}`; };
-  return { titolo: `${a.icona || ""} ${a.titolo}`.trim(), inizio: isoConFuso(i), fine: isoConFuso(f), inizio_testo: testo(i), fine_testo: testo(f),
-    luogo: a.luogo || "", note: a.note || "", tutto_il_giorno: !!a.tutto_il_giorno };
-}
-const comandoCalPronto = () => !!memo.get("cmd-cal") && memo.get("cal-modo") === "comando";
-/* dopo ogni salvataggio apro il file evento: iOS mostra l'evento e basta toccare "Aggiungi" */
-const fileCalAuto = () => !comandoCalPronto() && memo.get("cal-file") !== "no";
-const calAutomatico = () => comandoCalPronto() || fileCalAuto();
-function inviaAlCalendario(a) { comandoCalPronto() ? eseguiComandoCal(a) : apriIcs(a); }
-function eseguiComandoCal(a) {
-  location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(CMD_CAL)}&input=text&text=${encodeURIComponent(JSON.stringify(datiComando(a)))}`;
-}
+/* Calendario dell'iPhone: si apre il file dell'evento, iOS lo mostra e basta toccare "Aggiungi" */
+const fileCalAuto = () => memo.get("cal-file") !== "no";
+const calAutomatico = fileCalAuto;
+function aggiungiAlCalendario(a) { apriIcs(a); }
 function apriIcs(a) {
   if (LOC) location.href = window.LOCALE.icsUrl(a);
   else location.href = `/api/appuntamenti/${a.id}.ics`;
 }
 const passo = (n, html) => `<div class="passo"><div class="num">${n}</div><div style="flex:1;min-width:0">${html}</div></div>`;
 const cod = (t) => `<div class="codice"><span>${esc(t)}</span><button data-cp="${esc(t)}">Copia</button></div>`;
-const istruzioniCal = () => `
-  ${passo(1, `Apri l'app <b>Comandi Rapidi</b> (icona viola e rosa) → tocca <b>+</b> in alto a destra.`)}
-  ${passo(2, `Tocca il nome in alto e chiamalo esattamente:${cod(CMD_CAL)}`)}
-  ${passo(3, `Tocca <b>Aggiungi azione</b>, cerca <b>“Ottieni dizionario da”</b> e aggiungila. Deve dire: <i>Ottieni dizionario da <b>Input comando rapido</b></i>. Se c'è scritto “Ricevi … da”, imposta <b>Testo</b>.`)}
-  ${passo(4, `Ora prendi i 5 campi, <b>uno per volta</b>. Aggiungi l'azione <b>“Ottieni valore dizionario”</b> e falla diventare:<br>
-     <i>Ottieni <b>Valore</b> per <b>titolo</b> in <b>Dizionario</b></i><br>
-     Attento: l'ultima parola deve essere <b>Dizionario</b> (se c'è scritto “Valore dizionario”, toccalo e scegli <b>Dizionario</b>).<br>
-     Poi tocca il risultato dell'azione → <b>Rinomina</b> → scrivi <b>Titolo</b>.`)}
-  ${passo(5, `Ripeti il passo 4 altre 4 volte, ogni volta con un'azione <b>nuova</b>:<br>
-     • chiave <b>inizio</b> → rinomina <b>Inizio</b><br>• chiave <b>fine</b> → rinomina <b>Fine</b><br>• chiave <b>luogo</b> → rinomina <b>Luogo</b><br>• chiave <b>note</b> → rinomina <b>Note</b><br>
-     Così ogni campo ha il suo nome e cambiarne uno non cambia gli altri. <b>Non usare “Chiavi” o “Valori”</b>: sono l'elenco di tutti i campi insieme.`)}
-  ${passo(6, `Aggiungi <b>“Aggiungi nuovo evento”</b> (Calendario) e tocca la freccia per vedere tutti i campi. Per ognuno cancella quello che c'è, tocca <b>Seleziona variabile</b> e scegli quella col nome giusto: titolo → <b>Titolo</b>, inizio → <b>Inizio</b>, fine → <b>Fine</b>, Luogo → <b>Luogo</b>, Note → <b>Note</b>.<br>
-     Imposta <b>Avviso</b> (es. 1 giorno prima) e spegni <b>Mostra foglio di scrittura</b> se vuoi che lo salvi senza chiedere.`)}
-  ${passo(7, `Tocca <b>Fine</b>. Torna qui e premi <b>“Ho creato il comando”</b>: alla prima prova iPhone ti chiederà il permesso di usare il Calendario, tocca <b>Consenti sempre</b>.`)}
-  <p class="small muted">Se l'orario nel calendario risultasse sbagliato, al passo 5 usa le chiavi <b>inizio_testo</b> e <b>fine_testo</b>.</p>`;
-
-function configuraCalendario(a) {
-  const v = foglio(`<h3>🗓️ Collega il Calendario ${xBtn}</h3>
-    <p class="muted" style="margin-top:-6px">Si fa <b>una volta sola</b> (circa 2 minuti). Poi ogni visita che salvi in LifeApp finisce <b>da sola</b> nel Calendario dell'iPhone, con promemoria.</p>
-    <div class="card">${istruzioniCal()}</div>
-    <button class="btn block" id="fatto" style="margin-top:14px">✅ Ho creato il comando${a ? ": prova ora" : ""}</button>
-    ${a ? `<button class="btn sec block" id="ics" style="margin-top:8px">Solo per questa volta: aggiungi con file calendario</button>` : ""}`);
-  $("#fatto", v).onclick = () => { memo.set("cmd-cal", "1"); memo.set("cal-modo", "comando"); v.remove(); if (a) eseguiComandoCal(a); else toast("🗓️ Calendario collegato"); };
-  $("#ics", v) && ($("#ics", v).onclick = () => { v.remove(); apriIcs(a); });
-}
-function aggiungiAlCalendario(a) { inviaAlCalendario(a); }
 
 /* ================================================================== VISTE */
 function bannerInstalla() {
@@ -1267,7 +1230,7 @@ async function vistaAgenda() {
   const tutti = await api("/api/appuntamenti?tutti=true");
   if (!LOC && !S.feedCal) { try { const s = await api("/api/impostazioni"); S.feedCal = `webcal://${location.host}/calendario/${s.token_calendario}.ics`; } catch (e) { /* resta il comando */ } }
   if (!cal.giorno) { cal.giorno = oggiIso(); cal.mese = cal.giorno.slice(0, 7); }
-  const statoApple = S.feedCal ? `<span class="ok">Sincronizzato in automatico</span>` : comandoCalPronto() ? `<span class="ok">Collegato con il Comando Rapido</span>` : fileCalAuto() ? `<span class="ok">Si apre l'evento a ogni salvataggio</span>` : "Collegalo una volta sola: poi ci pensa LifeApp";
+  const statoApple = S.feedCal ? `<span class="ok">Sincronizzato in automatico</span>` : fileCalAuto() ? `<span class="ok">Ogni appuntamento nuovo va nel Calendario</span>` : "Spento: lo aggiungi tu dall'appuntamento";
   app.innerHTML = `<div class="top"><h1>Calendario<small>${cal.vista === "elenco" ? "I prossimi impegni, giorno per giorno" : "Tocca un giorno per vedere i suoi appuntamenti"}</small></h1><button class="btn sec small" id="cal-oggi">Oggi</button></div>
     <div class="cal-barra"><div class="segmento" id="cal-vista"><button type="button" data-v="mese" class="${cal.vista === "mese" ? "on" : ""}">Mese</button><button type="button" data-v="elenco" class="${cal.vista === "elenco" ? "on" : ""}">Elenco</button></div></div>
     <div id="cal-filtri"></div>
@@ -1396,7 +1359,7 @@ function schedaAppuntamento(a = {}, dopo) {
       <div class="small muted ap-all-nota">Restano solo qui, nell'appuntamento: non finiscono tra i documenti.</div></div>
     ${nuovo ? "" : `<button type="button" class="chip ap-fatto ${a.completato ? "on" : ""}" id="ap-fatto">${a.completato ? "✓ Completato" : "Segna come completato"}</button>`}
     <button class="btn block" id="ap-salva">${nuovo ? "Salva" + (calAutomatico() ? " e aggiungi al Calendario" : "") : "Salva modifiche"}</button>
-    ${nuovo ? "" : `<div class="azioni"><button class="btn sec" id="ap-cal">📲 Al Calendario</button><button class="btn danger" id="ap-del">🗑️ Elimina</button></div>`}`);
+    ${nuovo ? "" : `<button type="button" class="btn sec block" id="ap-cal" style="margin-top:8px">📲 Aggiungi al Calendario dell'iPhone</button><div class="azioni"><button class="btn danger" id="ap-del">🗑️ Elimina</button></div>`}`);
   const q = (s) => $(s, v);
   const rapidi = Array.from({ length: 7 }, (_, i) => piuGiorni(oggiIso(), i));
   const disegnaGiorni = () => {
@@ -1826,7 +1789,6 @@ function htmlAppt(a) {
 }
 
 function dopoSalvataggio(a, dopo = vistaAgenda) {
-  if (comandoCalPronto()) { toast("✅ Salvato. Lo aggiungo al Calendario…"); dopo(); setTimeout(() => eseguiComandoCal(a), 400); return; }
   if (fileCalAuto()) { toast("✅ Salvato. Tocca “Aggiungi” per metterlo nel Calendario"); dopo(); setTimeout(() => apriIcs(a), 400); return; }
   foglio(`<div style="text-align:center;padding:6px 0 4px"><div style="font-size:54px">✅</div>
     <h3 style="justify-content:center">Appuntamento salvato</h3>
@@ -1969,25 +1931,13 @@ function apriCalendarioIphone(ricarica) {
       <a class="btn block" href="${feed}">Abbonati al calendario</a>${cod(feed)}</div>`
     : `<div class="opz"><h4>${svg("server")}Sincronizzazione automatica</h4>
       <p>Perché ogni appuntamento arrivi da solo nel Calendario di Apple serve un indirizzo a cui l'iPhone possa abbonarsi: arriverà con il <b>server di casa</b>. Quando sarà acceso basterà un tocco su “Abbonati”, una volta sola.</p></div>`}
-    <div class="opz ${feed ? "" : "consigliata"}"><h4>${svg("carica")}Evento a ogni salvataggio ${fileCalAuto() ? `<span class="pill ok">Attivo</span>` : ""}</h4><p>Quando salvi un appuntamento si apre subito l'evento con orario, luogo e note: tocchi <b>Aggiungi</b> e finisce nel Calendario. Nessuna impostazione.</p>
+    <div class="opz ${feed ? "" : "consigliata"}"><h4>${svg("carica")}Evento a ogni salvataggio ${fileCalAuto() ? `<span class="pill ok">Attivo</span>` : ""}</h4><p>Quando salvi un appuntamento nuovo si apre subito l'evento con orario, luogo, note e promemoria: tocchi <b>Aggiungi</b> e finisce nel Calendario. Per quelli che hai già: aprili e tocca <b>Aggiungi al Calendario dell'iPhone</b>.</p>
       <label class="voce switch-voce" style="padding:6px 0"><div class="corpo"><div class="tit">Apri l'evento quando salvo</div></div><span class="switch"><input type="checkbox" id="cal-file" ${memo.get("cal-file") !== "no" ? "checked" : ""}></span></label></div>
-    <div class="opz"><h4>${svg("telefono")}Con un Comando Rapido ${comandoCalPronto() ? `<span class="pill ok">Collegato</span>` : ""}</h4>
-      <p>Funziona già adesso: quando salvi un appuntamento, LifeApp lo inserisce nel Calendario con il promemoria tramite il comando “${esc(CMD_CAL)}”.</p>
-      <details><summary>Come si crea (una volta sola)</summary>${istruzioniCal()}</details>
-      <button class="btn block" id="cal-ok">${comandoCalPronto() ? "Prova il comando" : "Ho creato il comando"}</button>
-      ${comandoCalPronto() ? `<button class="link-btn" id="cal-reset">Scollega</button>` : ""}</div>
   </div>`);
   $("#cal-file", v).onchange = (e) => { memo.set("cal-file", e.target.checked ? null : "no"); toast(e.target.checked ? "Si aprirà l'evento a ogni salvataggio" : "Spento"); ricarica && ricarica(); };
-  $("#cal-ok", v).onclick = () => {
-    memo.set("cmd-cal", "1"); memo.set("cal-modo", "comando");
-    const d = new Date(); d.setDate(d.getDate() + 1);
-    const g = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    eseguiComandoCal({ titolo: "Prova LifeApp (puoi cancellarla)", icona: "", inizio: g + "T10:00", fine: g + "T10:30", luogo: "", note: "Evento di prova creato da LifeApp" });
-  };
-  $("#cal-reset", v) && ($("#cal-reset", v).onclick = () => { memo.set("cmd-cal", null); memo.set("cal-modo", null); v.chiudi(); ricarica && ricarica(); });
   return v;
 }
-const statoCalIphone = () => (S.feedCal ? "Abbonamento" : comandoCalPronto() ? "Collegato" : fileCalAuto() ? "Evento a ogni salvataggio" : "Da collegare");
+const statoCalIphone = () => (S.feedCal ? "Abbonamento" : fileCalAuto() ? "Evento a ogni salvataggio" : "Spento");
 
 async function testaAltro() {
   const [prof, foto, futuri] = await Promise.all([api("/api/profilo").catch(() => ({})), fotoProfilo().catch(() => null), api("/api/appuntamenti").catch(() => [])]);
@@ -4095,9 +4045,9 @@ async function rispondi(testo) {
   }
   if (r.azione === "appuntamento") {
     const a = await api("/api/appuntamenti", { method: "POST", json: { titolo: r.titolo, inizio: r.inizio, fine: r.fine, tutto_il_giorno: r.tutto_il_giorno, luogo: r.luogo, categoria: r.categoria, icona: r.icona } });
-    if (calAutomatico()) setTimeout(() => inviaAlCalendario(a), 600);
+    if (calAutomatico()) setTimeout(() => apriIcs(a), 600);
     return { da: "scrigno", html: `${esc(a.icona)} Ho salvato in <b>${GRUPPI_APP[gruppoDi(a.categoria)].nome}</b>: <b>${esc(a.titolo)}</b><br>${giorno(a.inizio.slice(0, 10))}${a.tutto_il_giorno ? "" : `, dalle ${oraDa(a.inizio)} alle ${oraDa(a.fine)}`}${a.luogo ? `<br>📍 ${esc(a.luogo)}` : ""}
-      ${comandoCalPronto() ? "<br>Lo aggiungo al Calendario…" : fileCalAuto() ? "<br>Tocca “Aggiungi” per metterlo nel Calendario." : ""}`,
+      ${fileCalAuto() ? "<br>Tocca “Aggiungi” per metterlo nel Calendario." : ""}`,
       azioni: [...(calAutomatico() ? [] : [{ t: "calApp", voce: a, etichetta: "📲 Aggiungi al Calendario" }]), { t: "annulla", url: `/api/appuntamenti/${a.id}`, etichetta: "↩️ Annulla" }] };
   }
   if (r.azione === "domanda") {
@@ -4284,6 +4234,13 @@ document.addEventListener("pointerdown", (e) => {
 }, { passive: true });
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-cp]"); if (b) copia(b.dataset.cp); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S.stato?.accesso) { svuotaMemoria(); caricaCartelle().catch(() => {}); } });
-if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
+memo.set("cmd-cal", null); memo.set("cal-modo", null);   // il Comando Rapido non si usa più
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  // quando arriva una versione nuova la carico subito, così l'iPhone non resta indietro
+  const giaControllata = !!navigator.serviceWorker.controller;
+  let ricaricata = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (giaControllata && !ricaricata && !$(".velo")) { ricaricata = true; location.reload(); } });
+  navigator.serviceWorker.register("sw.js").then((r) => { r.update().catch(() => {}); document.addEventListener("visibilitychange", () => { if (!document.hidden) r.update().catch(() => {}); }); }).catch(() => {});
+}
 applicaAspetto();
 avvia();
