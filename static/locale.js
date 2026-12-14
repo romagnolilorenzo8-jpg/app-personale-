@@ -478,7 +478,8 @@
       const votoOk = (v) => v == null || (v >= 18 && v <= 30);
       const r2 = (n) => Math.round(n * 100) / 100;
       const pezzo = (m, i, pref, cfuStd) => ({ nome: String(m?.nome || `${pref} ${i + 1}`).trim() || `${pref} ${i + 1}`, cfu: numero(m?.cfu) || cfuStd,
-        voto: voto(m?.voto), lode: !!m?.lode && voto(m?.voto) === 30, data: m?.data || null });
+        voto: voto(m?.voto), lode: !!m?.lode && voto(m?.voto) === 30, data: m?.data || null,
+        ...(/^\d{2}:\d{2}$/.test(m?.ora || "") ? { ora: m.ora } : {}), ...(Number.isInteger(+m?.app) && +m?.app > 0 ? { app: +m.app } : {}) });
       const moduli = Array.isArray(e.moduli) ? e.moduli.map((m, i) => {
         const x = pezzo(m, i, "Modulo", 6);
         const parti = Array.isArray(m?.parti) ? m.parti.map((q, j) => pezzo(q, j, "Parte", 2)) : [];
@@ -761,7 +762,7 @@
 
   window.LOCALE = {
     api, carica, esportaBackup, ripristina, blobDoc,
-    icsUrl: (a) => URL.createObjectURL(new Blob([ics([a])], { type: "text/calendar" })),
+    icsUrl: (a) => URL.createObjectURL(new Blob([ics(Array.isArray(a) ? a : [a])], { type: "text/calendar" })),
     icsFile: (a) => new File([ics([a])], `${nomeSicuro(a.titolo).slice(0, 40) || "appuntamento"}.ics`, { type: "text/calendar" }),
     _zip: { creaZip, leggiZip, crc32 },
   };
