@@ -469,7 +469,7 @@ const calAutomatico = fileCalAuto;
 function aggiungiAlCalendario(a) { apriIcs(a); }
 function apriIcs(a) {
   if (LOC) location.href = window.LOCALE.icsUrl(a);
-  else location.href = `/api/appuntamenti/${a.id}.ics`;
+  else location.href = `/api/appuntamenti/${(Array.isArray(a) ? a[0] : a).id}.ics`;
 }
 const passo = (n, html) => `<div class="passo"><div class="num">${n}</div><div style="flex:1;min-width:0">${html}</div></div>`;
 const cod = (t) => `<div class="codice"><span>${esc(t)}</span><button data-cp="${esc(t)}">Copia</button></div>`;
@@ -3283,7 +3283,7 @@ async function vistaEsami() {
     return `<button type="button" class="voce pe-card" data-dv="${x.id}">
       <div class="pe-data ${d ? "" : "vuota"}">${d ? `<small>${MESI[d.getMonth()]}</small><b>${d.getDate()}</b>` : `<small>data</small><b>—</b>`}</div>
       <div class="corpo"><div class="tit">${esc(x.titolo)}</div>
-        <div class="sub">${[d ? quandoEsame(quando) + (quando === x.data && x.extra?.ora ? ` alle ${x.extra.ora}` : "") : "Data da fissare", quando === x.data ? esc(x.extra?.aula || "") : "", c.idoneita ? "idoneità" : "", c.cfu ? `${c.cfu} CFU` : ""].filter(Boolean).join(" · ")}</div>
+        <div class="sub">${[d ? quandoEsame(quando) + ((() => { const o = quando === x.data && x.extra?.ora ? x.extra.ora : pezziEsame(x.titolo, x.extra || {}, null).find((q) => !q.fatto && q.data === quando)?.ora; return o ? ` alle ${o}` : ""; })()) : "Data da fissare", quando === x.data ? esc(x.extra?.aula || "") : "", c.idoneita ? "idoneità" : "", c.cfu ? `${c.cfu} CFU` : ""].filter(Boolean).join(" · ")}</div>
         ${c.totali > 1 ? `<div class="pe-barra" role="img" aria-label="${c.cfuFatti} crediti su ${c.cfu} già fatti"><i style="width:${Math.round((c.cfuFatti / c.cfu) * 100)}%"></i></div>
           <div class="pe-pezzi">${pezzi.map((q) => `<span class="${q.voto ? "ok" : ""}">${esc(q.nome)} <b>${q.voto ? (q.lode ? "30L" : q.voto) : "da fare"}</b></span>`).join("")}</div>` : ""}
       </div><div class="dx">›</div></button>`;
@@ -3328,30 +3328,42 @@ async function vistaEsami() {
 }
 
 /* scheda di un esame: unico, a moduli (anche divisi in parti) o idoneità */
-/* Un esame da fare con la data finisce nel Calendario di LifeApp (e, se attivo, in quello dell'iPhone).
-   Tiene il collegamento in extra.app; restituisce l'appuntamento da aprire per l'iPhone quando è nuovo o cambiato. */
-async function esameNelCalendario(x, extra) {
-  const c = esameCalcolato(extra), daFare = !(c.completo || (c.idoneita && !c.daFare));
-  const vecchio = extra.app ? (await api("/api/appuntamenti?tutti=true")).find((a) => a.id === extra.app) : null;
-  if (!vecchio) delete extra.app;
-  if (!x.data || !daFare) {
-    // data tolta: lo tolgo dal calendario; esame fatto: resta lì come ricordo
-    if (vecchio && !x.data) { await api(`/api/appuntamenti/${vecchio.id}`, { method: "DELETE" }); delete extra.app; }
-    return null;
+/* Gli esami da fare (e ogni modulo o parte con la sua data) finiscono nel Calendario di LifeApp e, se attivo, in quello dell'iPhone.
+   Ogni pezzo tiene il collegamento al suo appuntamento in .app. Restituisce gli appuntamenti nuovi o cambiati, da aprire per l'iPhone. */
+function pezziEsame(titolo, extra, data) {
+  if (extra.moduli?.length) return extra.moduli.flatMap((m) => (m.parti?.length
+    ? m.parti.map((q) => ({ ref: q, nome: `${titolo} · ${m.nome} · ${q.nome}`, data: q.data, ora: q.ora, fatto: q.voto != null }))
+    : [{ ref: m, nome: `${titolo} · ${m.nome}`, data: m.data, ora: m.ora, fatto: m.voto != null }]));
+  const c = esameCalcolato(extra);
+  return [{ ref: extra, nome: titolo, data, ora: extra.ora, luogo: extra.aula, fatto: c.completo || (c.idoneita && !c.daFare) }];
+}
+const appDiEsame = (e) => [e?.app, ...(e?.moduli || []).flatMap((m) => [m.app, ...(m.parti || []).map((q) => q.app)])].filter(Boolean);
+async function esameNelCalendario(titolo, extra, data, vecchioExtra = {}) {
+  const tutti = await api("/api/appuntamenti?tutti=true"), perId = new Map(tutti.map((a) => [a.id, a]));
+  const usati = new Set(), daAprire = [];
+  for (const pz of pezziEsame(titolo, extra, data)) {
+    const vecchio = pz.ref.app ? perId.get(pz.ref.app) : null;
+    if (!vecchio) delete pz.ref.app;
+    if (pz.fatto) { if (vecchio) usati.add(vecchio.id); continue; }   // già fatto: resta in calendario come ricordo
+    if (!pz.data) continue;                                            // senza data: niente calendario (il vecchio viene tolto sotto)
+    const ora = pz.ora, fine = ora ? hhmm(Math.min(minutiDi(ora) + 120, 23 * 60 + 59)) : null;
+    const dati = { titolo: `Esame di ${pz.nome}`, categoria: "universita", icona: "🎓", tutto_il_giorno: !ora,
+      inizio: ora ? `${pz.data}T${ora}` : pz.data, fine: ora ? `${pz.data}T${fine}` : pz.data, luogo: pz.luogo ?? vecchio?.luogo ?? "" };
+    if (vecchio) {
+      const cambiato = vecchio.inizio !== dati.inizio || vecchio.titolo !== dati.titolo || (vecchio.luogo || "") !== dati.luogo;
+      if (vecchio.inizio === dati.inizio && !vecchio.tutto_il_giorno) dati.fine = vecchio.fine;   // la fine spostata a mano resta
+      await api(`/api/appuntamenti/${vecchio.id}`, { method: "PUT", json: { ...vecchio, ...dati } });
+      usati.add(vecchio.id);
+      if (cambiato) daAprire.push({ ...vecchio, ...dati });
+    } else {
+      const a = await api("/api/appuntamenti", { method: "POST", json: dati });
+      pz.ref.app = a.id; usati.add(a.id); daAprire.push(a);
+    }
   }
-  const ora = extra.ora, fine = ora ? hhmm(Math.min(minutiDi(ora) + 120, 23 * 60 + 59)) : null;
-  const dati = { titolo: `Esame di ${x.titolo}`, categoria: "universita", icona: "🎓", tutto_il_giorno: !ora,
-    inizio: ora ? `${x.data}T${ora}` : x.data, fine: ora ? `${x.data}T${fine}` : x.data, luogo: extra.aula || "" };
-  if (vecchio) {
-    const cambiato = vecchio.inizio !== dati.inizio || vecchio.titolo !== dati.titolo || (vecchio.luogo || "") !== dati.luogo;
-    // se avevo spostato la fine a mano nel calendario e l'ora d'inizio è la stessa, la tengo
-    if (vecchio.inizio === dati.inizio && !vecchio.tutto_il_giorno) dati.fine = vecchio.fine;
-    await api(`/api/appuntamenti/${vecchio.id}`, { method: "PUT", json: { ...vecchio, ...dati } });
-    return cambiato ? { ...vecchio, ...dati } : null;
-  }
-  const a = await api("/api/appuntamenti", { method: "POST", json: dati });
-  extra.app = a.id;
-  return a;
+  // pezzi senza più data, tolti o cambiati di tipo: via dal calendario
+  for (const id of new Set([...appDiEsame(vecchioExtra), ...appDiEsame(extra)])) if (!usati.has(id) && perId.has(id)) await api(`/api/appuntamenti/${id}`, { method: "DELETE" });
+  for (const pz of pezziEsame(titolo, extra, data)) if (pz.ref.app && !usati.has(pz.ref.app)) delete pz.ref.app;
+  return daAprire;
 }
 function modificaEsame(x, dopo) {
   const e = x.extra || {};
@@ -3367,7 +3379,7 @@ function modificaEsame(x, dopo) {
       <label class="campo cfu-campo"><span>Crediti (CFU)</span><input type="number" name="cfu" inputmode="numeric" min="1" max="60" value="${e.esito ? 6 : e.cfu ?? 6}"></label>
       <div class="campo"><span>Voto</span><div class="voti" id="voti" role="radiogroup" aria-label="Voto">${VOTI.map((s) => `<button type="button" role="radio" data-voto="${s}" class="${s === "" ? "da-fare" : s === "30L" ? "lode" : ""}">${s === "" ? "Da fare" : s === "30L" ? "30 L" : s}</button>`).join("")}</div></div>
     </div>
-    <div id="blocco-moduli"><p class="aiuto-mod">Ogni modulo ha i suoi crediti e il suo voto. Se un modulo è stato spezzato, toccalo e scegli <b>Dividi in parti</b>.</p>
+    <div id="blocco-moduli"><p class="aiuto-mod">Ogni modulo ha i suoi crediti e il suo voto. Se un modulo è stato spezzato, toccalo e scegli <b>Dividi in parti</b>. Metti data e ora di ogni parziale: lo trovi nel Calendario${calAutomatico() ? " e in quello dell'iPhone" : ""}.</p>
       <div id="lista-moduli"></div>
       <button type="button" class="btn sec block" id="agg-modulo">${svg("piu")} Aggiungi un modulo</button>
       <div id="tot-moduli" class="totale-moduli" aria-live="polite"></div></div>
@@ -3387,9 +3399,9 @@ function modificaEsame(x, dopo) {
   /* legge dallo schermo lo stato dei moduli (nomi, crediti, voti, date) */
   const leggi = () => {
     moduli = $$(".modulo", v).map((el, i) => {
-      const m = { nome: $("[data-k=nome]", el).value.trim() || `Modulo ${i + 1}`, data: $("[data-k=data]", el)?.value || null };
+      const m = { nome: $("[data-k=nome]", el).value.trim() || `Modulo ${i + 1}`, data: $("[data-k=data]", el)?.value || null, ora: $("[data-k=ora]", el)?.value || null, ...(el.dataset.app ? { app: +el.dataset.app } : {}) };
       const parti = $$(".parte", el);
-      if (parti.length) m.parti = parti.map((q, j) => ({ nome: $("[data-p=nome]", q).value.trim() || `Parte ${j + 1}`, cfu: +$("[data-p=cfu]", q).value || 2, ...votoDa($("[data-p=voto]", q).value), data: $("[data-p=data]", q).value || null }));
+      if (parti.length) m.parti = parti.map((q, j) => ({ nome: $("[data-p=nome]", q).value.trim() || `Parte ${j + 1}`, cfu: +$("[data-p=cfu]", q).value || 2, ...votoDa($("[data-p=voto]", q).value), data: $("[data-p=data]", q).value || null, ora: $("[data-p=ora]", q).value || null, ...(q.dataset.app ? { app: +q.dataset.app } : {}) }));
       else Object.assign(m, { cfu: +$("[data-k=cfu]", el).value || 6, ...votoDa($("[data-k=voto]", el).value) });
       return m;
     });
@@ -3406,18 +3418,20 @@ function modificaEsame(x, dopo) {
     });
   };
   const disegnaModuli = () => {
-    $("#lista-moduli", v).innerHTML = moduli.map((m, i) => `<div class="modulo">
+    $("#lista-moduli", v).innerHTML = moduli.map((m, i) => `<div class="modulo" data-app="${m.parti?.length ? "" : m.app || ""}">
       <div class="mod-testa"><input type="text" data-k="nome" value="${esc(m.nome || `Modulo ${i + 1}`)}" aria-label="Nome del modulo">
         ${m.parti?.length ? `<span class="mini-cfu fisso">${m.parti.reduce((t, q) => t + (q.cfu || 2), 0)}<small>CFU</small></span>`
           : `<label class="mini-cfu"><input type="number" data-k="cfu" inputmode="numeric" min="1" max="30" value="${m.cfu || 6}" aria-label="Crediti del modulo"><small>CFU</small></label>`}
         ${moduli.length > 1 ? `<button type="button" class="mod-x" data-togli="${i}" aria-label="Togli ${esc(m.nome || "modulo")}">${svg("cestino")}</button>` : ""}</div>
-      ${m.parti?.length ? `<div class="parti">${m.parti.map((q, j) => `<div class="parte">
+      ${m.parti?.length ? `<div class="parti">${m.parti.map((q, j) => `<div class="parte" data-app="${q.app || ""}">
           <div class="riga"><input type="text" data-p="nome" value="${esc(q.nome || `Parte ${j + 1}`)}" aria-label="Nome della parte">
             <label class="mini-cfu"><input type="number" data-p="cfu" inputmode="numeric" min="1" max="30" value="${q.cfu || 2}" aria-label="Crediti della parte"><small>CFU</small></label>
             ${m.parti.length > 1 ? `<button type="button" class="mod-x" data-togli-parte="${i}:${j}" aria-label="Togli ${esc(q.nome || "parte")}">✕</button>` : ""}</div>
-          <div class="riga"><select data-p="voto" aria-label="Voto">${opz(votoA(q))}</select><input type="date" data-p="data" value="${esc(q.data || "")}" aria-label="Data"></div></div>`).join("")}
+          <div class="riga"><select data-p="voto" aria-label="Voto">${opz(votoA(q))}</select></div>
+          <div class="riga quando-pezzo"><input type="date" data-p="data" value="${esc(q.data || "")}" aria-label="Data della ${esc(q.nome || "parte")}"><input type="time" data-p="ora" value="${esc(q.ora || "")}" aria-label="Ora della ${esc(q.nome || "parte")}"></div></div>`).join("")}
         <div class="mod-azioni"><button type="button" class="link-btn" data-agg-parte="${i}">＋ Aggiungi parte</button><button type="button" class="link-btn" data-unisci="${i}">Non dividere</button></div></div>`
-      : `<div class="riga"><select data-k="voto" aria-label="Voto del modulo">${opz(votoA(m))}</select><input type="date" data-k="data" value="${esc(m.data || "")}" aria-label="Data"></div>
+      : `<div class="riga"><select data-k="voto" aria-label="Voto del modulo">${opz(votoA(m))}</select></div>
+        <div class="riga quando-pezzo"><input type="date" data-k="data" value="${esc(m.data || "")}" aria-label="Data del modulo"><input type="time" data-k="ora" value="${esc(m.ora || "")}" aria-label="Ora del modulo"></div>
         <button type="button" class="link-btn dividi" data-dividi="${i}">Dividi in parti</button>`}
       <div class="mod-voto"></div></div>`).join("");
     totale();
@@ -3428,7 +3442,8 @@ function modificaEsame(x, dopo) {
     $$("#voti button", v).forEach((b) => { b.classList.toggle("on", b.dataset.voto === voto); b.setAttribute("aria-checked", b.dataset.voto === voto); });
     const daFare = tipo === "voto" ? voto === "" : tipo === "idoneita" ? f.esito.value === "da fare" : !esameCalcolato({ moduli }).completo;
     $("#et-data", v).innerHTML = daFare ? "Quando lo darai" : "Data dell'esame";
-    $("#es-ora-campo", v).hidden = !daFare; $("#es-dove", v).hidden = !daFare;
+    $("#es-ora-campo", v).hidden = !daFare || tipo === "moduli"; $("#es-dove", v).hidden = !daFare || tipo === "moduli";
+    $(".es-quando", v).hidden = tipo === "moduli";
     if (tipo === "moduli" && !$(".modulo", v)) disegnaModuli();
   };
   $("#valutazione", v).onclick = (ev) => {
@@ -3470,13 +3485,12 @@ function modificaEsame(x, dopo) {
     const extra = tipo === "moduli" ? { moduli: leggi() } : tipo === "idoneita" ? { esito: f.esito.value, cfu: f.cfu_id.value === "" ? null : +f.cfu_id.value }
       : { ...votoDa(voto), cfu: +f.cfu.value || 6 };
     const titolo = f.titolo.value.trim(), data = f.data.value || null;
-    if (e.app) extra.app = e.app;
-    if (data && !f.ora.closest("[hidden]")) { if (f.ora.value) extra.ora = f.ora.value; if (f.aula.value.trim()) extra.aula = f.aula.value.trim(); }
+    if (tipo !== "moduli") { if (e.app) extra.app = e.app; if (data && !f.ora.closest("[hidden]")) { if (f.ora.value) extra.ora = f.ora.value; if (f.aula.value.trim()) extra.aula = f.aula.value.trim(); } }
     try {
-      const daAprire = await esameNelCalendario({ ...x, titolo, data, commento: f.commento.value }, extra);
+      const daAprire = await esameNelCalendario(titolo, extra, tipo === "moduli" ? null : data, e);
       await api(x.id ? `/api/diario/${x.id}` : "/api/diario", { method: x.id ? "PUT" : "POST", json: { ...x, tipo: "esame", titolo, data, commento: f.commento.value, extra } });
       v.chiudi();
-      if (daAprire && fileCalAuto()) setTimeout(() => apriIcs(daAprire), 500);
+      if (daAprire.length && fileCalAuto()) setTimeout(() => apriIcs(daAprire.length === 1 ? daAprire[0] : daAprire), 500);
       const c = esameCalcolato(extra);
       toast(c.completo && !c.idoneita ? `Complimenti: ${f.titolo.value.trim()} con ${c.lode ? "30 e lode" : dec(c.voto, Number.isInteger(c.voto) ? 0 : 2)}` : "Salvato");
       if (dopo) dopo();
@@ -3484,8 +3498,8 @@ function modificaEsame(x, dopo) {
   };
   $("#del", v) && ($("#del", v).onclick = async () => {
     if (!(await conferma(`Eliminare ${x.titolo}?`, "Elimina esame", "Lo togli dal libretto e dalla media."))) return;
-    const c = esameCalcolato(e);
-    if (e.app && !c.completo) await api(`/api/appuntamenti/${e.app}`, { method: "DELETE" }).catch(() => {});   // via anche dal calendario
+    // via anche dal calendario i pezzi non ancora fatti
+    for (const pz of pezziEsame(x.titolo, e, x.data)) if (pz.ref.app && !pz.fatto) await api(`/api/appuntamenti/${pz.ref.app}`, { method: "DELETE" }).catch(() => {});
     await api(`/api/diario/${x.id}`, { method: "DELETE" }); v.chiudi(); toast("Esame eliminato"); if (dopo) dopo();
   });
 }

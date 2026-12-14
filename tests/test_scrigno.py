@@ -266,6 +266,11 @@ def test_esami_a_parti_e_da_fare():
     x = c.post("/api/diario", json={"tipo": "esame", "titolo": "Analisi 2", "data": "2027-01-20",
                                     "extra": {"voto": 0, "cfu": 9, "ora": "09:30", "aula": "Aula 3", "app": 7}}).json()["extra"]
     assert x["ora"] == "09:30" and x["aula"] == "Aula 3" and x["app"] == 7 and x["voto"] is None
+    y = c.post("/api/diario", json={"tipo": "esame", "titolo": "Chimica", "extra": {"moduli": [
+        {"nome": "M1", "cfu": 6, "data": "2027-01-10", "ora": "09:00", "app": 3},
+        {"nome": "M2", "parti": [{"cfu": 2, "data": "2027-02-01", "ora": "14:30", "app": 4}, {"cfu": 4}]}]}}).json()["extra"]
+    assert y["moduli"][0]["ora"] == "09:00" and y["moduli"][0]["app"] == 3
+    assert y["moduli"][1]["parti"][0]["ora"] == "14:30" and y["moduli"][1]["parti"][0]["app"] == 4
     assert e["cfu"] == 12 and e["moduli"][1]["cfu"] == 6 and e["moduli"][1]["voto"] is None
     assert [q["voto"] for q in e["moduli"][1]["parti"]] == [30, None, None]
     m = e["moduli"]

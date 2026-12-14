@@ -1207,7 +1207,9 @@ def _esame_extra(e: dict) -> dict:
         v = controlla(voto(m.get("voto")))
         return {"nome": str(m.get("nome") or f"{pref} {i + 1}").strip() or f"{pref} {i + 1}",
                 "cfu": _numero(m.get("cfu")) or cfu_std, "voto": v, "lode": bool(m.get("lode")) and v == 30,
-                "data": m.get("data") or None}
+                "data": m.get("data") or None,
+                **({"ora": m["ora"]} if isinstance(m.get("ora"), str) and re.fullmatch(r"\d{2}:\d{2}", m["ora"]) else {}),
+                **({"app": m["app"]} if isinstance(m.get("app"), int) and m["app"] > 0 else {})}
 
     moduli = []
     for i, m in enumerate(e.get("moduli") or []):
