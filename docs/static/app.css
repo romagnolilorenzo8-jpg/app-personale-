@@ -1422,3 +1422,4 @@ button.voce .dx { font-size: 20px; color: var(--accent); }
 .cop-scelta button img { aspect-ratio: 2 / 3; height: auto; border-radius: 8px; border: 2px solid transparent; background: var(--fill); }
 .cop-scelta button:hover img, .cop-scelta button:active img { border-color: var(--accent); }
 .cop-scelta small { font-size: 11px; line-height: 1.25; color: var(--muted, #888); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.es-quando { align-items: flex-end; }

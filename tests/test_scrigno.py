@@ -262,6 +262,10 @@ def test_esami_a_parti_e_da_fare():
         {"nome": "Elettromagnetismo", "parti": [{"cfu": 2, "voto": 30, "lode": True}, {"cfu": 2, "voto": 0}, {"cfu": 2}]}]}})
     assert r.status_code == 200
     e = r.json()["extra"]
+    # esame da fare con ora, aula e appuntamento collegato: i campi restano
+    x = c.post("/api/diario", json={"tipo": "esame", "titolo": "Analisi 2", "data": "2027-01-20",
+                                    "extra": {"voto": 0, "cfu": 9, "ora": "09:30", "aula": "Aula 3", "app": 7}}).json()["extra"]
+    assert x["ora"] == "09:30" and x["aula"] == "Aula 3" and x["app"] == 7 and x["voto"] is None
     assert e["cfu"] == 12 and e["moduli"][1]["cfu"] == 6 and e["moduli"][1]["voto"] is None
     assert [q["voto"] for q in e["moduli"][1]["parti"]] == [30, None, None]
     m = e["moduli"]

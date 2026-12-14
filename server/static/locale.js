@@ -471,6 +471,7 @@
       return x;
     }
     if (tipo === "esame") {
+      const r0 = ((e) => {
       if (["idoneo", "non idoneo", "da fare"].includes(e.esito)) return { esito: e.esito, cfu: numero(e.cfu) };
       // voto 0 o vuoto = esame (o parte) ancora da fare
       const voto = (v) => { v = numero(v); return v ? v : null; };
@@ -493,6 +494,12 @@
       const v = voto(e.voto);
       if (!votoOk(v)) throw errore(400, "Il voto deve essere tra 18 e 30");
       return { voto: v, lode: !!e.lode && v === 30, cfu: numero(e.cfu) || 6 };
+          })(e);
+      // quando lo darai: ora, aula e l'appuntamento del calendario collegato
+      if (/^\d{2}:\d{2}$/.test(e.ora || "")) r0.ora = e.ora;
+      if (typeof e.aula === "string" && e.aula.trim()) r0.aula = e.aula.trim().slice(0, 200);
+      if (Number.isInteger(+e.app) && +e.app > 0) r0.app = +e.app;
+      return r0;
     }
     if (tipo === "allenamento") {
       // più serie nello stesso allenamento: set = [{kg, reps}, …]; kg/reps = la serie migliore

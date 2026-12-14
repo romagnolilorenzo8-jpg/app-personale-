@@ -3283,7 +3283,7 @@ async function vistaEsami() {
     return `<button type="button" class="voce pe-card" data-dv="${x.id}">
       <div class="pe-data ${d ? "" : "vuota"}">${d ? `<small>${MESI[d.getMonth()]}</small><b>${d.getDate()}</b>` : `<small>data</small><b>—</b>`}</div>
       <div class="corpo"><div class="tit">${esc(x.titolo)}</div>
-        <div class="sub">${[d ? quandoEsame(quando) : "Data da fissare", c.idoneita ? "idoneità" : "", c.cfu ? `${c.cfu} CFU` : ""].filter(Boolean).join(" · ")}</div>
+        <div class="sub">${[d ? quandoEsame(quando) + (quando === x.data && x.extra?.ora ? ` alle ${x.extra.ora}` : "") : "Data da fissare", quando === x.data ? esc(x.extra?.aula || "") : "", c.idoneita ? "idoneità" : "", c.cfu ? `${c.cfu} CFU` : ""].filter(Boolean).join(" · ")}</div>
         ${c.totali > 1 ? `<div class="pe-barra" role="img" aria-label="${c.cfuFatti} crediti su ${c.cfu} già fatti"><i style="width:${Math.round((c.cfuFatti / c.cfu) * 100)}%"></i></div>
           <div class="pe-pezzi">${pezzi.map((q) => `<span class="${q.voto ? "ok" : ""}">${esc(q.nome)} <b>${q.voto ? (q.lode ? "30L" : q.voto) : "da fare"}</b></span>`).join("")}</div>` : ""}
       </div><div class="dx">›</div></button>`;
@@ -3328,6 +3328,31 @@ async function vistaEsami() {
 }
 
 /* scheda di un esame: unico, a moduli (anche divisi in parti) o idoneità */
+/* Un esame da fare con la data finisce nel Calendario di LifeApp (e, se attivo, in quello dell'iPhone).
+   Tiene il collegamento in extra.app; restituisce l'appuntamento da aprire per l'iPhone quando è nuovo o cambiato. */
+async function esameNelCalendario(x, extra) {
+  const c = esameCalcolato(extra), daFare = !(c.completo || (c.idoneita && !c.daFare));
+  const vecchio = extra.app ? (await api("/api/appuntamenti?tutti=true")).find((a) => a.id === extra.app) : null;
+  if (!vecchio) delete extra.app;
+  if (!x.data || !daFare) {
+    // data tolta: lo tolgo dal calendario; esame fatto: resta lì come ricordo
+    if (vecchio && !x.data) { await api(`/api/appuntamenti/${vecchio.id}`, { method: "DELETE" }); delete extra.app; }
+    return null;
+  }
+  const ora = extra.ora, fine = ora ? hhmm(Math.min(minutiDi(ora) + 120, 23 * 60 + 59)) : null;
+  const dati = { titolo: `Esame di ${x.titolo}`, categoria: "universita", icona: "🎓", tutto_il_giorno: !ora,
+    inizio: ora ? `${x.data}T${ora}` : x.data, fine: ora ? `${x.data}T${fine}` : x.data, luogo: extra.aula || "" };
+  if (vecchio) {
+    const cambiato = vecchio.inizio !== dati.inizio || vecchio.titolo !== dati.titolo || (vecchio.luogo || "") !== dati.luogo;
+    // se avevo spostato la fine a mano nel calendario e l'ora d'inizio è la stessa, la tengo
+    if (vecchio.inizio === dati.inizio && !vecchio.tutto_il_giorno) dati.fine = vecchio.fine;
+    await api(`/api/appuntamenti/${vecchio.id}`, { method: "PUT", json: { ...vecchio, ...dati } });
+    return cambiato ? { ...vecchio, ...dati } : null;
+  }
+  const a = await api("/api/appuntamenti", { method: "POST", json: dati });
+  extra.app = a.id;
+  return a;
+}
 function modificaEsame(x, dopo) {
   const e = x.extra || {};
   let tipo = e.esito ? "idoneita" : e.moduli?.length ? "moduli" : "voto";
@@ -3350,7 +3375,10 @@ function modificaEsame(x, dopo) {
         <option value="da fare" ${e.esito === "da fare" ? "selected" : ""}>Da fare</option><option value="idoneo" ${e.esito === "idoneo" ? "selected" : ""}>Idoneo</option><option value="non idoneo" ${e.esito === "non idoneo" ? "selected" : ""}>Non idoneo</option></select></label>
       <label class="campo"><span>Crediti (CFU)</span><input type="number" name="cfu_id" inputmode="numeric" min="0" max="30" value="${e.esito ? e.cfu ?? "" : ""}" placeholder="es. 3"></label></div>
       <p class="aiuto-mod">Le idoneità (inglese, laboratori…) contano nei crediti ma non nella media.</p></div>
-    <label class="campo"><span id="et-data">Data</span><input type="date" name="data" value="${esc(x.data || "")}"></label>
+    <div class="riga es-quando"><label class="campo"><span id="et-data">Data</span><input type="date" name="data" value="${esc(x.data || "")}"></label>
+      <label class="campo" id="es-ora-campo"><span>A che ora</span><input type="time" name="ora" value="${esc(e.ora || "")}"></label></div>
+    <div id="es-dove"><label class="campo"><span>Aula o luogo <i class="muted">(facoltativo)</i></span><input type="text" name="aula" value="${esc(e.aula || "")}" placeholder="Es. Aula 3, Polo Fibonacci" autocomplete="off"></label>
+      <p class="aiuto-mod" id="es-cal-nota">Con la data lo metto anche nel Calendario${calAutomatico() ? " e nel Calendario dell'iPhone" : ""}.</p></div>
     <label class="campo"><span>Note <i class="muted">(facoltativo)</i></span><textarea name="commento" placeholder="Es. professore, argomenti, com'è andata…">${esc(x.commento || "")}</textarea></label>
     <button class="btn block" id="es-salva">Salva</button>
     ${x.id ? `<button type="button" class="btn danger block" id="del" style="margin-top:8px">Elimina esame</button>` : ""}</form>`);
@@ -3399,7 +3427,8 @@ function modificaEsame(x, dopo) {
     $("#classico", v).hidden = tipo !== "voto"; $("#blocco-moduli", v).hidden = tipo !== "moduli"; $("#blocco-idoneita", v).hidden = tipo !== "idoneita";
     $$("#voti button", v).forEach((b) => { b.classList.toggle("on", b.dataset.voto === voto); b.setAttribute("aria-checked", b.dataset.voto === voto); });
     const daFare = tipo === "voto" ? voto === "" : tipo === "idoneita" ? f.esito.value === "da fare" : !esameCalcolato({ moduli }).completo;
-    $("#et-data", v).innerHTML = daFare ? `Quando lo darai <i class="muted">(facoltativo)</i>` : "Data dell'esame";
+    $("#et-data", v).innerHTML = daFare ? "Quando lo darai" : "Data dell'esame";
+    $("#es-ora-campo", v).hidden = !daFare; $("#es-dove", v).hidden = !daFare;
     if (tipo === "moduli" && !$(".modulo", v)) disegnaModuli();
   };
   $("#valutazione", v).onclick = (ev) => {
@@ -3440,9 +3469,14 @@ function modificaEsame(x, dopo) {
     if (!f.titolo.value.trim()) { toast("Scrivi il nome della materia"); f.titolo.focus(); return; }
     const extra = tipo === "moduli" ? { moduli: leggi() } : tipo === "idoneita" ? { esito: f.esito.value, cfu: f.cfu_id.value === "" ? null : +f.cfu_id.value }
       : { ...votoDa(voto), cfu: +f.cfu.value || 6 };
+    const titolo = f.titolo.value.trim(), data = f.data.value || null;
+    if (e.app) extra.app = e.app;
+    if (data && !f.ora.closest("[hidden]")) { if (f.ora.value) extra.ora = f.ora.value; if (f.aula.value.trim()) extra.aula = f.aula.value.trim(); }
     try {
-      await api(x.id ? `/api/diario/${x.id}` : "/api/diario", { method: x.id ? "PUT" : "POST", json: { ...x, tipo: "esame", titolo: f.titolo.value.trim(), data: f.data.value || null, commento: f.commento.value, extra } });
+      const daAprire = await esameNelCalendario({ ...x, titolo, data, commento: f.commento.value }, extra);
+      await api(x.id ? `/api/diario/${x.id}` : "/api/diario", { method: x.id ? "PUT" : "POST", json: { ...x, tipo: "esame", titolo, data, commento: f.commento.value, extra } });
       v.chiudi();
+      if (daAprire && fileCalAuto()) setTimeout(() => apriIcs(daAprire), 500);
       const c = esameCalcolato(extra);
       toast(c.completo && !c.idoneita ? `Complimenti: ${f.titolo.value.trim()} con ${c.lode ? "30 e lode" : dec(c.voto, Number.isInteger(c.voto) ? 0 : 2)}` : "Salvato");
       if (dopo) dopo();
@@ -3450,6 +3484,8 @@ function modificaEsame(x, dopo) {
   };
   $("#del", v) && ($("#del", v).onclick = async () => {
     if (!(await conferma(`Eliminare ${x.titolo}?`, "Elimina esame", "Lo togli dal libretto e dalla media."))) return;
+    const c = esameCalcolato(e);
+    if (e.app && !c.completo) await api(`/api/appuntamenti/${e.app}`, { method: "DELETE" }).catch(() => {});   // via anche dal calendario
     await api(`/api/diario/${x.id}`, { method: "DELETE" }); v.chiudi(); toast("Esame eliminato"); if (dopo) dopo();
   });
 }
