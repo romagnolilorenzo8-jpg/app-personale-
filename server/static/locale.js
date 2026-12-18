@@ -400,6 +400,12 @@
   }
   const nomeSicuro = (s) => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").slice(0, 120);
 
+  const RACCOLTE = ["auto", "spese", "abitudini", "studio", "prestiti", "salute", "viaggi"];
+  function pulisciRaccolta(b) {
+    if (!b || typeof b !== "object" || Array.isArray(b)) throw errore(400, "Dati non validi");
+    if (JSON.stringify(b).length > 3000000) throw errore(400, "Troppi dati");
+    return JSON.parse(JSON.stringify(b));
+  }
   async function esportaBackup() {
     const docs = await tutti("documenti");
     const manifest = { formato: "scrigno-backup", versione: 1, creato: adesso(), cartelle: await tutti("cartelle"),
@@ -409,6 +415,7 @@
       profilo: (await kv.get("profilo")) || {},
       carte: (await kv.get("carte")) || [],
       pagamenti: (await kv.get("pagamenti")) || [],
+      raccolte: Object.fromEntries(await Promise.all(RACCOLTE.map(async (r) => [r, (await kv.get("r-" + r)) || {}]))),
       cassaforte: { chiave: await kv.get("cassaforte") || null, voci: await tutti("password") } };
     const voci = [{ nome: "scrigno.json", blob: new Blob([JSON.stringify(manifest, null, 1)], { type: "application/json" }) }];
     for (const d of manifest.documenti) { const b = await blobDoc(d.id); if (b) voci.push({ nome: d.file, blob: b }); }
@@ -433,6 +440,7 @@
     for (const x of m.diario || []) await scrivi("diario", x);
     if (m.profilo) await kv.set("profilo", m.profilo);
     if (Array.isArray(m.carte)) await kv.set("carte", pulisciCarte(m.carte));
+    if (m.raccolte && typeof m.raccolte === "object") for (const r of RACCOLTE) await kv.set("r-" + r, m.raccolte[r] && typeof m.raccolte[r] === "object" ? m.raccolte[r] : {});
     if (Array.isArray(m.pagamenti)) await kv.set("pagamenti", pulisciPagamenti(m.pagamenti));
     for (const p of m.cassaforte?.voci || []) await scrivi("password", p);
     await kv.set("cassaforte", m.cassaforte?.chiave || undefined);
@@ -742,6 +750,13 @@
       return (await kv.get("pagamenti")) || [];
     }
     // ---- carte fedeltà (tutte insieme, come il profilo)
+    /* raccolte libere (auto, spese, abitudini, studio, prestiti, salute, viaggi): un oggetto JSON ciascuna */
+    const mr = path.match(/^\/api\/raccolte\/([a-z]+)$/);
+    if (mr) {
+      if (!RACCOLTE.includes(mr[1])) throw errore(404, "Raccolta sconosciuta");
+      if (M === "PUT") { await kv.set("r-" + mr[1], pulisciRaccolta(B)); return { ok: true }; }
+      return (await kv.get("r-" + mr[1])) || {};
+    }
     if (path === "/api/carte") {
       if (M === "PUT") { await kv.set("carte", pulisciCarte(B)); return { ok: true }; }
       return (await kv.get("carte")) || [];

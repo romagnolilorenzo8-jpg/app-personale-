@@ -918,6 +918,9 @@ async def importa(request: Request, s: str = Depends(sessione)):
             imp_set(con, "profilo", json.dumps(m["profilo"]))
         if m.get("carte") and not imp_get(con, "carte"):
             imp_set(con, "carte", json.dumps(_pulisci_carte(m["carte"])))
+        for nome, val in (m.get("raccolte") or {}).items():
+            if nome in RACCOLTE and isinstance(val, dict) and val and not imp_get(con, "raccolta-" + nome):
+                imp_set(con, "raccolta-" + nome, json.dumps(val))
         if m.get("pagamenti") and not imp_get(con, "pagamenti"):
             pag = [{**x, "cartella": id_cartella(x.get("cartella")), "doc": mappa_doc.get(x.get("doc"))} for x in m["pagamenti"] if isinstance(x, dict)]
             imp_set(con, "pagamenti", json.dumps(_pulisci_pagamenti(pag)))
@@ -1421,6 +1424,30 @@ async def salva_pagamenti(request: Request, _=Depends(sessione)):
     dati = await request.json()
     with db() as con:
         imp_set(con, "pagamenti", json.dumps(_pulisci_pagamenti(dati)))
+    return {"ok": True}
+
+
+RACCOLTE = ("auto", "spese", "abitudini", "studio", "prestiti", "salute", "viaggi")
+
+
+@app.get("/api/raccolte/{nome}")
+def leggi_raccolta(nome: str, _=Depends(sessione)):
+    if nome not in RACCOLTE:
+        raise HTTPException(404)
+    with db() as con:
+        return json.loads(imp_get(con, "raccolta-" + nome, "{}"))
+
+
+@app.put("/api/raccolte/{nome}")
+async def salva_raccolta(nome: str, request: Request, _=Depends(sessione)):
+    if nome not in RACCOLTE:
+        raise HTTPException(404)
+    dati = await request.json()
+    testo = json.dumps(dati)
+    if not isinstance(dati, dict) or len(testo) > 3_000_000:
+        raise HTTPException(400, "Dati non validi")
+    with db() as con:
+        imp_set(con, "raccolta-" + nome, testo)
     return {"ok": True}
 
 

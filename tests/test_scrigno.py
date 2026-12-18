@@ -274,6 +274,13 @@ def test_esami_a_parti_e_da_fare():
     # serie in corso: stagione, puntata e minuto
     z = c.post("/api/diario", json={"tipo": "serie", "titolo": "Dark", "stato": "in corso", "extra": {"punto": {"stagione": 2, "episodio": 5, "minuto": 23, "x": 1}}}).json()["extra"]
     assert z["punto"] == {"stagione": 2, "episodio": 5, "minuto": 23}
+    # raccolte di "La tua vita": un oggetto JSON ciascuna
+    assert c.get("/api/raccolte/spese").json() == {}
+    d = {"voci": [{"id": "a", "data": "2026-12-18", "importo": 12.5, "cat": "auto"}], "budget": 600}
+    assert c.put("/api/raccolte/spese", json=d).status_code == 200
+    assert c.get("/api/raccolte/spese").json() == d
+    assert c.get("/api/raccolte/segreti").status_code == 404
+    assert c.put("/api/raccolte/auto", json=[1, 2]).status_code == 400
     assert e["cfu"] == 12 and e["moduli"][1]["cfu"] == 6 and e["moduli"][1]["voto"] is None
     assert [q["voto"] for q in e["moduli"][1]["parti"]] == [30, None, None]
     m = e["moduli"]
@@ -290,3 +297,4 @@ def test_esami_a_parti_e_da_fare():
     assert r.status_code == 200
     assert c.put(f"/api/diario/{r.json()['id']}", json={**r.json(), "stato": "fatto"}).status_code == 200
     assert [y["stato"] for y in c.get("/api/diario?tipo=dafare").json()] == ["fatto"]
+
