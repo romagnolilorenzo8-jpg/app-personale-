@@ -89,6 +89,13 @@
     const domanda = /\?$/.test(orig) || rx("^(quando|quali|quale|quanti|quante|che|cosa|elenca|mostra|dimmi|fammi vedere|lista|prossimi|prossime|i miei|le mie|tutti i|tutte le)\\b").test(low)
       || /^(compleanni|film|libri|serie|visite|scadenze)( visti| letti| viste)?$/.test(low);
     if (rx("\\b(corsa|corse|corso|km|chilometri|passo medio)\\b").test(low) && (domanda || rx("\\b(come va|andamento|progressi|riepilogo)\\b").test(low))) return { azione: "domanda", cosa: "corsa" };
+    // rifornimento: "ho fatto 30 euro di gpl, ho 12500 km", "messo 20€ di benzina al motorino a 8300 km"
+    const mr = low.match(/^(?:oggi |ieri )?(?:ho fatto|ho messo|messo|fatto|rifornimento(?: di)?|ho fatto rifornimento(?: di)?)\s+(\d+(?:[.,]\d{1,2})?)\s*(?:€|euro|eur)\s*(?:di\s+)?(benzina|gpl|diesel|gasolio|metano)?\b(.*)$/);
+    if (mr) {
+      const resto = mr[3] || "", km = (resto.match(/(\d{1,3}(?:[.\s]\d{3})+|\d{3,7})\s*(?:km|chilometri)/) || resto.match(/(?:ho|segna|sono a|a)\s+(\d{1,3}(?:[.\s]\d{3})+|\d{3,7})\b/) || [])[1];
+      const mezzo = (resto.match(/\b(?:al|alla|all'|nel|nella|sul|sulla|per il|per la)\s*([a-zà-ù0-9 ]+?)(?:\s+(?:a|e|ho|segna|con|,)\b|,|$)/) || [])[1];
+      return { azione: "rifornimento", euro: +mr[1].replace(",", "."), carburante: mr[2] === "gasolio" ? "diesel" : mr[2] || null, km: km ? +km.replace(/[.\s]/g, "") : null, mezzo: mezzo ? mezzo.trim() : null, ieri: /^ieri /.test(low) };
+    }
     // spesa veloce: "ho speso 12 euro di benzina", "spesi 30€ al supermercato", "speso 8,50 per la pizza"
     const ms = low.match(/^(?:oggi |ieri )?(?:ho speso|spesi|speso|pagato|ho pagato)\s+(\d+(?:[.,]\d{1,2})?)\s*(?:€|euro|eur)?\s*(?:(?:di|per|al|alla|allo|ai|alle|in|da|dal|dalla|il|la|lo|le|gli|un|una)\s+)*(.*)$/);
     if (ms && !rx("\\b(ho comprato|acquistato)\\b").test(low)) {

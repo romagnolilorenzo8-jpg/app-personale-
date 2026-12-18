@@ -66,11 +66,13 @@ async function vistaVita(arg) {
 }
 /* righe per "Studio e vita" nel Diario */
 async function htmlStudioVita() {
-  const [st, sp, au, pr] = await Promise.all(["studio", "spese", "auto", "prestiti"].map((n) => Rac.get(n)));
+  const [st, sp, au, pr, vi] = await Promise.all(["studio", "spese", "auto", "prestiti", "viaggi"].map((n) => Rac.get(n)));
   const oggi = oggiIso(), corso = studioInCorso(), m = minutiStudio(st, oggi, oggi), tot = totaleMese(sp, au, meseDi(oggi)), t = totaliPrestiti(pr);
   const righe = [
     ["studio", "timer", "Studio", corso ? "Timer acceso" : m ? `Oggi ${durata(m)}` : "Timer e ore per ogni esame"],
     ["spese", "euro", "Spese", tot ? `${euro(tot)} a ${MESI_L[new Date().getMonth()]}${sp.budget ? ` su ${euro(sp.budget)}` : ""}` : "Budget del mese e abbonamenti"],
+    ["viaggi", "aereo", "Viaggi", (() => { const l = vi.viaggi || [], p = l.filter((x) => ["futuro", "ora"].includes(statoVg(x))).sort((a, b) => a.dal.localeCompare(b.dal))[0], n = l.filter((x) => statoVg(x) === "fatto").length;
+      return [p ? `${p.dove} ${statoVg(p) === "ora" ? "adesso" : tra(giorniA(p.dal))}` : "", n ? `${n} fatt${n === 1 ? "o" : "i"}` : ""].filter(Boolean).join(" · ") || "Quelli fatti e quelli da fare"; })()],
     ["prestiti", "scambio", "Prestiti", t.mi + t.devo ? [t.mi ? `ti devono ${euro(t.mi)}` : "", t.devo ? `devi ${euro(t.devo)}` : ""].filter(Boolean).join(" · ") : (pr.voci || []).some((x) => !x.reso) ? "Oggetti prestati" : "Chi ti deve cosa, e viceversa"],
   ];
   return righe.map(([k, ico, nome, sub]) => `<a class="voce dm-tile" href="#/vita/${k}"><div class="thumb">${svg(ico)}</div><div class="corpo"><div class="tit">${nome}</div><div class="sub">${esc(sub)}</div></div><div class="dx">›</div></a>`).join("");
@@ -300,14 +302,23 @@ function statoTagliando(ve) {
   const data = t.ogniMesi && t.ultimaData ? piuMesi(t.ultimaData, t.ogniMesi) : null;
   return { kmMancano, data };
 }
+/* prezzi medi indicativi (si cambiano nel mezzo); il metano si vende a kg */
+const CARBURANTI = [["benzina", "Benzina", 1.75, "l"], ["diesel", "Diesel", 1.68, "l"], ["gpl", "GPL", 0.72, "l"], ["metano", "Metano", 1.45, "kg"], ["elettrico", "Elettrico", 0.45, "kWh"]];
+const carburanteDi = (ve) => CARBURANTI.find((c) => c[0] === (ve.carburante || "benzina")) || CARBURANTI[0];
+const prezzoDi = (ve) => ve.prezzo || carburanteDi(ve)[2];
+const litriDi = (r, ve) => r.litri || (r.euro ? r.euro / (r.prezzo || prezzoDi(ve)) : 0);
+/* consumo: i km fatti fino al rifornimento dopo, divisi per quello che avevi messo */
 function consumi(ve) {
-  const r = (ve.rifornimenti || []).filter((x) => x.km).sort((a, b) => a.km - b.km);
-  const tratti = []; let ult = null, litri = 0;
-  for (const x of r) { if (ult) litri += x.litri || 0; if (x.pieno) { if (ult && litri) tratti.push({ km: x.km - ult.km, litri, kml: (x.km - ult.km) / litri }); ult = x; litri = 0; } }
+  const r = (ve.rifornimenti || []).filter((x) => x.km).sort((a, b) => a.km - b.km || a.data.localeCompare(b.data));
+  const tratti = [];
+  for (let i = 1; i < r.length; i++) { const l = litriDi(r[i - 1], ve), km = r[i].km - r[i - 1].km; if (l > 0 && km > 0) tratti.push({ km, litri: l, euro: r[i - 1].euro || l * prezzoDi(ve), kml: km / l }); }
   const tutti = ve.rifornimenti || [], anno = String(new Date().getFullYear());
-  const eurL = tutti.filter((x) => x.euro && x.litri).sort((a, b) => a.data.localeCompare(b.data)).map((x) => x.euro / x.litri);
-  return { kml: tratti.length ? tratti.reduce((t, x) => t + x.km, 0) / tratti.reduce((t, x) => t + x.litri, 0) : null, ultimo: tratti[tratti.length - 1]?.kml ?? null,
-    prezzo: eurL.length ? eurL[eurL.length - 1] : null, anno: tutti.filter((x) => x.data.startsWith(anno)).reduce((t, x) => t + (x.euro || 0), 0) };
+  const kml = tratti.length ? tratti.reduce((t, x) => t + x.km, 0) / tratti.reduce((t, x) => t + x.litri, 0) : null;
+  const euroKm = tratti.length ? tratti.reduce((t, x) => t + x.euro, 0) / tratti.reduce((t, x) => t + x.km, 0) : null;
+  const ult = r[r.length - 1], litriUlt = ult ? litriDi(ult, ve) : 0;
+  return { kml, ultimo: tratti[tratti.length - 1]?.kml ?? null, euroKm, anno: tutti.filter((x) => x.data.startsWith(anno)).reduce((t, x) => t + (x.euro || 0), 0),
+    // con l'ultimo rifornimento: quanti km puoi fare e fino a che km circa
+    autonomia: kml && ult ? { km: Math.round(litriUlt * kml), fino: Math.round(ult.km + litriUlt * kml), euro: ult.euro, litri: litriUlt } : null };
 }
 /* i dati del mezzo legati alla sua cartella (se manca, lo preparo; un mezzo creato prima senza cartella viene agganciato) */
 async function veicoloDi(c) {
@@ -337,10 +348,12 @@ function nuovoMezzo(padre) {
     <div class="tipi-mezzo" id="mz-tipo">${TIPI_MEZZO.map(([k, n, ic]) => `<button type="button" data-t="${k}"><span>${ic}</span>${n}</button>`).join("")}</div>
     <label class="campo"><span>Nome</span><input type="text" name="nome" required placeholder="Es. Panda, Liberty 125" autocomplete="off"></label>
     <div class="riga"><label class="campo"><span>Targa</span><input type="text" name="targa" placeholder="AB123CD" autocapitalize="characters" autocomplete="off"></label><label class="campo"><span>Km attuali</span><input type="text" name="km" inputmode="numeric" placeholder="Facoltativo"></label></div>
+    <div class="campo"><span>Carburante</span><div class="ap-chips" id="mz-carb">${CARBURANTI.map(([k, n], i) => `<button type="button" class="chip ${i === 0 ? "on" : ""}" data-c="${k}">${n}</button>`).join("")}</div></div>
     <p class="small muted" style="margin:-4px 4px 12px">Creo la cartella con dentro Bollo, Assicurazione, Revisione, Libretto e Manutenzione, e la scheda con scadenze, tagliando e rifornimenti.</p>
     <button class="btn block">Crea</button></form>`);
   const disegna = () => $$("#mz-tipo [data-t]", v).forEach((b) => b.classList.toggle("on", b.dataset.t === tipo));
   $("#mz-tipo", v).onclick = (e) => { const b = e.target.closest("[data-t]"); if (b) { tipo = b.dataset.t; disegna(); } };
+  let carb = "benzina"; $("#mz-carb", v).onclick = (e) => { const b = e.target.closest("[data-c]"); if (b) { carb = b.dataset.c; $$("#mz-carb .chip", v).forEach((x) => x.classList.toggle("on", x === b)); } };
   disegna();
   $("#fmz", v).onsubmit = async (e) => {
     e.preventDefault(); const f = e.target, nome = f.nome.value.trim(); if (!nome) return;
@@ -348,7 +361,7 @@ function nuovoMezzo(padre) {
     const r = await api("/api/cartelle", { method: "POST", json: { nome, padre, icona: ic } });
     if (tipo !== "bici") for (const [n, i] of SOTTO_MEZZO) await api("/api/cartelle", { method: "POST", json: { nome: n, padre: r.id, icona: i } });
     const au = await Rac.get("auto"); au.veicoli = au.veicoli || [];
-    au.veicoli.push({ id: "c" + r.id, cartella: r.id, nome, tipo, targa: f.targa.value.trim().toUpperCase(), km: numIt(f.km.value), scadenze: {}, rifornimenti: [] });
+    au.veicoli.push({ id: "c" + r.id, cartella: r.id, nome, tipo, carburante: carb, targa: f.targa.value.trim().toUpperCase(), km: numIt(f.km.value), scadenze: {}, rifornimenti: [] });
     await Rac.set("auto", au); await caricaCartelle(); v.chiudi(); toast("Mezzo aggiunto"); location.hash = "#/c/" + r.id;
   };
 }
@@ -357,12 +370,15 @@ async function disegnaVeicolo(el, c, ricarica) {
   const ve = await veicoloDi(c), t = statoTagliando(ve), cn = consumi(ve), bici = ve.tipo === "bici";
   const riga = (k, n) => { const s = ve.scadenze[k]; const st = statoData(s?.data); return `<button type="button" class="voce sc-auto ${st}" data-sc="${k}"><div class="corpo"><div class="tit">${n}</div><div class="sub">${s?.data ? `${dataIt(s.data)} · ${tra(giorniA(s.data))}` : "Tocca per mettere la data"}</div></div>${s?.data ? `<span class="pill-st ${st}">${st === "scaduta" ? "Scaduta" : st === "urgente" ? "Urgente" : st === "vicina" ? "Tra poco" : "OK"}</span>` : `<div class="dx">›</div>`}</button>`; };
   el.innerHTML = `<section class="hero auto-hero"><div class="ah-km"><small>${ve.targa ? esc(ve.targa) : "Contachilometri"}</small><b>${ve.km != null ? kmIt(ve.km) : "—"}</b><span>km</span></div>
-      <div class="ah-tasti"><button type="button" class="btn sec" id="ve-km">Km e targa</button>${bici ? "" : `<button type="button" class="btn" id="ve-rif">${svg("piu")} Rifornimento</button>`}</div></section>
-    ${bici ? "" : `<div class="sezione"><h2>Scadenze</h2></div>
+      <div class="ah-tasti"><button type="button" class="btn sec" id="ve-km">Dati</button>${bici ? "" : `<button type="button" class="btn" id="ve-rif">${svg("piu")} Rifornimento</button>`}</div></section>
+    ${bici ? "" : `<div class="sezione"><h2>Consumi</h2>${ve.rifornimenti.length ? `<button type="button" class="link-btn" id="ve-rif-tutti">Rifornimenti (${ve.rifornimenti.length})</button>` : ""}</div>
+    ${cn.kml ? `<div class="consumo-card"><div class="cc-alto"><div><small>Fai circa</small><b>${dec(cn.kml, 1)}</b><span>km con 1 ${carburanteDi(ve)[3] === "l" ? "litro" : carburanteDi(ve)[3]}</span></div><div><small>Ti costa</small><b>${dec(cn.euroKm * 100, 1)}</b><span>cent al km</span></div></div>
+      ${cn.autonomia ? `<p class="cc-stima">Con l'ultimo rifornimento (${euro(cn.autonomia.euro)} di ${carburanteDi(ve)[1]}) fai circa <b>${kmIt(cn.autonomia.km)} km</b>: fino a <b>${kmIt(cn.autonomia.fino)} km</b> sul contachilometri.</p>` : ""}
+      <div class="cc-basso"><span>${carburanteDi(ve)[1]} a ${dec(prezzoDi(ve), 3)} €/${carburanteDi(ve)[3]}</span><span>${euro(cn.anno)} nel ${new Date().getFullYear()}</span></div></div>`
+    : `<div class="consumo-vuoto"><b>${ve.rifornimenti.length ? "Manca un rifornimento" : "Come funziona"}</b><p>Ogni volta che fai benzina tocca <b>Rifornimento</b> e scrivi quanti euro hai messo e i km che segna adesso. ${ve.rifornimenti.length ? "Al prossimo rifornimento" : "Dal secondo rifornimento"} ti calcolo quanti km fai con un ${carburanteDi(ve)[3] === "l" ? "litro" : carburanteDi(ve)[3]}, quanto ti costa ogni km e fin dove arrivi.</p><small>${carburanteDi(ve)[1]} a ${dec(prezzoDi(ve), 3)} €/${carburanteDi(ve)[3]} · cambia in “Dati”</small></div>`}
+    <div class="sezione"><h2>Scadenze</h2></div>
     <div class="lista">${SCAD_AUTO.map(([k, n]) => riga(k, n)).join("")}
-      <button type="button" class="voce sc-auto ${t?.data ? statoData(t.data) : t?.kmMancano != null && t.kmMancano < 1000 ? "urgente" : ""}" data-tagl="1"><div class="corpo"><div class="tit">Tagliando</div><div class="sub">${t ? [t.kmMancano != null ? (t.kmMancano < 0 ? `superato di ${kmIt(-t.kmMancano)} km` : `tra ${kmIt(t.kmMancano)} km`) : "", t.data ? `entro ${dataIt(t.data)}` : ""].filter(Boolean).join(" · ") || "Imposta ogni quanti km o mesi" : "Imposta ogni quanti km o mesi"}</div></div><div class="dx">›</div></button></div>
-    ${ve.rifornimenti.length ? `<div class="sezione"><h2>Consumi</h2><button type="button" class="link-btn" id="ve-rif-tutti">Rifornimenti (${ve.rifornimenti.length})</button></div>
-    <div class="auto-numeri"><div><small>Media</small><b>${cn.kml ? dec(cn.kml, 1) : "—"}</b><span>km/l</span></div><div><small>Ultimo pieno</small><b>${cn.ultimo ? dec(cn.ultimo, 1) : "—"}</b><span>km/l</span></div><div><small>Prezzo</small><b>${cn.prezzo ? dec(cn.prezzo, 3) : "—"}</b><span>€/l</span></div><div><small>Nel ${new Date().getFullYear()}</small><b>${euro(cn.anno)}</b><span>carburante</span></div></div>` : ""}`}
+      <button type="button" class="voce sc-auto ${t?.data ? statoData(t.data) : t?.kmMancano != null && t.kmMancano < 1000 ? "urgente" : ""}" data-tagl="1"><div class="corpo"><div class="tit">Tagliando</div><div class="sub">${t ? [t.kmMancano != null ? (t.kmMancano < 0 ? `superato di ${kmIt(-t.kmMancano)} km` : `tra ${kmIt(t.kmMancano)} km`) : "", t.data ? `entro ${dataIt(t.data)}` : ""].filter(Boolean).join(" · ") || "Imposta ogni quanti km o mesi" : "Imposta ogni quanti km o mesi"}</div></div><div class="dx">›</div></button></div>`}
     <div class="sezione"><h2>Cartelle e documenti</h2></div>`;
   const ric = () => ricarica();
   $("#ve-km", el).onclick = () => modificaKmTarga(ve, ric);
@@ -374,14 +390,20 @@ async function disegnaVeicolo(el, c, ricarica) {
   };
 }
 function modificaKmTarga(ve, dopo) {
+  let carb = ve.carburante || "benzina";
   const v = foglio(`<h3>${esc(ve.nome)} ${xBtn}</h3><form id="fkt">
     <div class="riga"><label class="campo"><span>Km attuali</span><input type="text" name="km" inputmode="numeric" value="${ve.km ?? ""}"></label><label class="campo"><span>Targa</span><input type="text" name="targa" value="${esc(ve.targa || "")}" autocapitalize="characters" autocomplete="off"></label></div>
+    <div class="campo"><span>Carburante</span><div class="ap-chips" id="kt-carb">${CARBURANTI.map(([k, n]) => `<button type="button" class="chip ${k === carb ? "on" : ""}" data-c="${k}">${n}</button>`).join("")}</div></div>
+    <label class="campo"><span id="kt-et">Prezzo medio (€/${carburanteDi(ve)[3]})</span><input type="text" name="prezzo" inputmode="decimal" value="${dec(prezzoDi(ve), 3)}"></label>
+    <p class="small muted" style="margin:-6px 4px 12px">Serve a capire quanti litri metti quando scrivi solo gli euro. Se cambia molto, aggiornalo.</p>
     <button class="btn block">Salva</button></form>`);
-  $("#fkt", v).onsubmit = async (e) => { e.preventDefault(); ve.km = numIt(e.target.km.value); ve.targa = e.target.targa.value.trim().toUpperCase(); await salvaVeicolo(ve); v.chiudi(); dopo(); };
+  const f = $("#fkt", v);
+  $("#kt-carb", v).onclick = (e) => { const b = e.target.closest("[data-c]"); if (!b) return; carb = b.dataset.c; $$("#kt-carb .chip", v).forEach((x) => x.classList.toggle("on", x === b)); const c = CARBURANTI.find((x) => x[0] === carb); f.prezzo.value = dec(c[2], 3); $("#kt-et", v).textContent = `Prezzo medio (€/${c[3]})`; };
+  f.onsubmit = async (e) => { e.preventDefault(); ve.km = numIt(f.km.value) ?? ve.km; ve.targa = f.targa.value.trim().toUpperCase(); ve.carburante = carb; ve.prezzo = numDec(f.prezzo.value) || null; await salvaVeicolo(ve); v.chiudi(); toast("Salvato"); dopo(); };
 }
 function elencoRifornimenti(ve, dopo) {
   const v = foglio(`<h3>Rifornimenti · ${esc(ve.nome)} ${xBtn}</h3>
-    <div class="lista">${ve.rifornimenti.slice().sort((a, b) => b.data.localeCompare(a.data) || (b.km || 0) - (a.km || 0)).map((r) => `<div class="voce" data-rif="${r.id}"><div class="corpo"><div class="tit">${r.euro ? euro(r.euro) : "Rifornimento"}${r.litri ? ` · ${dec(r.litri, 1)} l` : ""}${r.pieno ? ` <span class="tag">pieno</span>` : ""}</div><div class="sub">${dataIt(r.data)}${r.km ? ` · ${kmIt(r.km)} km` : ""}</div></div><div class="dx">›</div></div>`).join("")}</div>`);
+    <div class="lista">${ve.rifornimenti.slice().sort((a, b) => b.data.localeCompare(a.data) || (b.km || 0) - (a.km || 0)).map((r) => `<div class="voce" data-rif="${r.id}"><div class="corpo"><div class="tit">${r.euro ? euro(r.euro) : "Rifornimento"} · ${dec(litriDi(r, ve), 1)} ${carburanteDi(ve)[3]}${r.litri ? "" : " circa"}</div><div class="sub">${dataIt(r.data)}${r.km ? ` · ${kmIt(r.km)} km` : ""}</div></div><div class="dx">›</div></div>`).join("")}</div>`);
   v.onclick = (e) => { const r = e.target.closest("[data-rif]"); if (r) { v.chiudi(); modificaRifornimento(ve, ve.rifornimenti.find((x) => x.id === r.dataset.rif), dopo); } };
 }
 function modificaScadenzaAuto(ve, k, dopo) {
@@ -421,19 +443,35 @@ function modificaTagliando(ve, dopo) {
   };
 }
 function modificaRifornimento(ve, r, dopo) {
-  const nuovo = !r.id;
-  const v = foglio(`<h3>${nuovo ? "Rifornimento" : "Modifica rifornimento"} ${xBtn}</h3><form id="frf">
-    <div class="riga"><label class="campo"><span>Euro</span><input type="text" name="euro" inputmode="decimal" value="${r.euro != null ? String(r.euro).replace(".", ",") : ""}" placeholder="60,00"></label><label class="campo"><span>Litri</span><input type="text" name="litri" inputmode="decimal" value="${r.litri != null ? String(r.litri).replace(".", ",") : ""}" placeholder="35,2"></label></div>
-    <div class="riga"><label class="campo"><span>Km</span><input type="text" name="km" inputmode="numeric" value="${r.km ?? ve.km ?? ""}"></label><label class="campo"><span>Giorno</span><input type="date" name="data" value="${esc(r.data || oggiIso())}"></label></div>
-    <label class="voce switch-voce" style="padding:4px 0 12px"><div class="corpo"><div class="tit">Ho fatto il pieno</div><div class="sub">Serve per calcolare i consumi</div></div><span class="switch"><input type="checkbox" name="pieno" ${r.pieno !== false ? "checked" : ""}></span></label>
+  const nuovo = !r.id, cb = carburanteDi(ve), prezzo = r.prezzo || prezzoDi(ve);
+  const prec = (ve.rifornimenti || []).filter((x) => x.km && x.id !== r.id).sort((a, b) => b.km - a.km)[0];
+  const v = foglio(`<h3>${nuovo ? "Rifornimento" : "Modifica rifornimento"} · ${esc(ve.nome)} ${xBtn}</h3><form id="frf">
+    <div class="riga"><label class="campo"><span>Quanti euro</span><input type="text" name="euro" inputmode="decimal" value="${r.euro != null ? String(r.euro).replace(".", ",") : ""}" placeholder="30" required></label>
+      <label class="campo"><span>Km che segna adesso</span><input type="text" name="km" inputmode="numeric" value="${r.km ?? ""}" placeholder="${ve.km ?? "es. 12500"}"></label></div>
+    <p class="rf-calc" id="rf-calc"></p>
+    <details class="rf-altro" ${r.litri ? "open" : ""}><summary>Giorno, litri esatti, prezzo</summary>
+      <div class="riga"><label class="campo"><span>Giorno</span><input type="date" name="data" value="${esc(r.data || oggiIso())}"></label><label class="campo"><span>${cb[3] === "l" ? "Litri" : cb[3]} esatti</span><input type="text" name="litri" inputmode="decimal" value="${r.litri != null ? String(r.litri).replace(".", ",") : ""}" placeholder="facoltativo"></label></div>
+      <label class="campo"><span>Prezzo (€/${cb[3]})</span><input type="text" name="prezzo" inputmode="decimal" value="${dec(prezzo, 3)}"></label></details>
     <button class="btn block">Salva</button>${nuovo ? "" : `<button type="button" class="btn danger block" id="rf-del" style="margin-top:8px">Elimina</button>`}</form>`);
-  $("#frf", v).onsubmit = async (e) => {
-    e.preventDefault(); const f = e.target, eu = numDec(f.euro.value), li = numDec(f.litri.value), km = numIt(f.km.value);
-    if (!eu && !li) return toast("Scrivi almeno euro o litri");
-    const x = { id: r.id || nuovoId(), data: f.data.value || oggiIso(), euro: eu ? Math.round(eu * 100) / 100 : null, litri: li, km, pieno: f.pieno.checked };
+  const f = $("#frf", v), cn = consumi(ve);
+  const calcola = () => {
+    const eu = numDec(f.euro.value), pr = numDec(f.prezzo.value) || prezzoDi(ve), li = numDec(f.litri.value) || (eu ? eu / pr : 0), km = numIt(f.km.value);
+    const righe = [];
+    if (li) righe.push(`Sono circa <b>${dec(li, 1)} ${cb[3]}</b> di ${cb[1]}${cn.kml ? `: ci fai circa <b>${kmIt(li * cn.kml)} km</b>` : ""}.`);
+    if (prec && km && km > prec.km) { const fatti = km - prec.km, lp = litriDi(prec, ve); righe.push(`Dall'ultimo rifornimento hai fatto <b>${kmIt(fatti)} km</b>${lp ? ` con ${dec(lp, 1)} ${cb[3]}: <b>${dec(fatti / lp, 1)} km/${cb[3]}</b>` : ""}.`); }
+    else if (prec && km && km <= prec.km) righe.push(`L'ultima volta segnava ${kmIt(prec.km)} km: controlla i km.`);
+    $("#rf-calc", v).innerHTML = righe.join("<br>");
+  };
+  f.oninput = calcola; calcola();
+  f.onsubmit = async (e) => {
+    e.preventDefault(); const eu = numDec(f.euro.value), li = numDec(f.litri.value), km = numIt(f.km.value), pr = numDec(f.prezzo.value);
+    if (!eu && !li) return toast("Scrivi quanti euro hai messo");
+    const x = { id: r.id || nuovoId(), data: f.data.value || oggiIso(), euro: eu ? Math.round(eu * 100) / 100 : null, litri: li || null, km, prezzo: pr && Math.abs(pr - prezzoDi(ve)) > 0.0005 ? pr : null };
     ve.rifornimenti = nuovo ? [...ve.rifornimenti, x] : ve.rifornimenti.map((y) => (y.id === r.id ? x : y));
     if (km && (ve.km == null || km > ve.km)) ve.km = km;
-    await salvaVeicolo(ve); v.chiudi(); toast("Rifornimento salvato"); dopo();
+    if (pr) ve.prezzo = pr;   // l'ultimo prezzo diventa quello medio del mezzo
+    await salvaVeicolo(ve); v.chiudi();
+    const c2 = consumi(ve); toast(c2.ultimo && km ? `Salvato: ${dec(c2.ultimo, 1)} km/${cb[3]} nell'ultimo tratto` : "Rifornimento salvato", 4000); dopo();
   };
   $("#rf-del", v) && ($("#rf-del", v).onclick = async () => { ve.rifornimenti = ve.rifornimenti.filter((y) => y.id !== r.id); await salvaVeicolo(ve); v.chiudi(); dopo(); });
 }
@@ -601,16 +639,6 @@ function cartolina(x, cls = "") {
     <span class="ct-sole"></span><span class="ct-onde"></span>${angolo}
     <span class="ct-testo"><small>${esc(x.paese || (st === "sogno" ? "Da sogno" : "Viaggio"))}</small><b>${esc(x.dove)}</b><em>${dateVg(x)}</em></span></a>`;
 }
-/* sezione nel Diario */
-async function htmlViaggiDiario() {
-  const vi = await Rac.get("viaggi"), l = vi.viaggi || [];
-  const prossimi = l.filter((x) => ["futuro", "ora"].includes(statoVg(x))).sort((a, b) => a.dal.localeCompare(b.dal));
-  const sogni = l.filter((x) => statoVg(x) === "sogno"), fatti = l.filter((x) => statoVg(x) === "fatto");
-  const paesi = new Set(fatti.map((x) => (x.paese || x.dove).trim().toLowerCase()));
-  return `<div class="sezione"><h2>Viaggi</h2><a href="#/vita/viaggi">${fatti.length ? `${fatti.length} fatt${fatti.length === 1 ? "o" : "i"} · ${paesi.size} ${paesi.size === 1 ? "posto" : "posti"}` : "Apri"}</a></div>
-    <div class="ct-scorri">${[...prossimi, ...sogni.slice(0, 4)].map((x) => cartolina(x)).join("")}
-      <button type="button" class="cartolina nuova" id="vg-nuovo-diario"><span>${svg("aereo")}</span><b>${l.length ? "Nuovo viaggio" : "Dove vuoi andare?"}</b><em>${l.length ? "Programmato o da sogno" : "Segna i viaggi in programma e quelli che sogni"}</em></button></div>`;
-}
 async function vistaViaggi() {
   const vi = await Rac.get("viaggi"), l = vi.viaggi || [];
   const prossimi = l.filter((x) => ["futuro", "ora"].includes(statoVg(x))).sort((a, b) => a.dal.localeCompare(b.dal));
@@ -618,14 +646,15 @@ async function vistaViaggi() {
   const paesi = new Set(fatti.map((x) => (x.paese || "").trim().toLowerCase()).filter(Boolean)), posti = new Set(fatti.map((x) => x.dove.trim().toLowerCase()));
   const giorniFuori = fatti.reduce((t, x) => t + (x.al ? Math.round((new Date(x.al) - new Date(x.dal)) / 864e5) + 1 : 1), 0);
   app.innerHTML = `${testa("Viaggi", prossimi[0] ? `Prossima partenza: ${esc(prossimi[0].dove)}` : "Dove vai, dove sogni di andare, dove sei stato")}
+    <button type="button" class="btn block vg-aggiungi" id="vg-nuovo">${svg("aereo")} Aggiungi un nuovo viaggio</button>
     ${prossimi[0] ? cartolina(prossimi[0], "grande") : ""}
     ${fatti.length ? `<div class="vg-numeri"><div><b>${fatti.length}</b><small>viagg${fatti.length === 1 ? "io" : "i"}</small></div><div><b>${posti.size}</b><small>posti</small></div><div><b>${paesi.size}</b><small>paes${paesi.size === 1 ? "e" : "i"}</small></div><div><b>${giorniFuori}</b><small>giorni via</small></div></div>` : ""}
     ${prossimi.length > 1 ? `<div class="sezione"><h2>In programma</h2></div><div class="ct-griglia">${prossimi.slice(1).map((x) => cartolina(x)).join("")}</div>` : ""}
+    ${fatti.length ? `<div class="sezione"><h2>I viaggi che hai fatto</h2></div><div class="timbri">${fatti.map((x) => { const [a, b] = tintaVg(x.dove); return `<a class="timbro" href="#/vita/viaggi/${x.id}" style="--a:${a};--b:${b}"><span><small>${x.dal.slice(0, 4)}</small><b>${esc(x.dove)}</b>${x.voto ? `<i>${"★".repeat(x.voto)}</i>` : x.paese ? `<i>${esc(x.paese)}</i>` : ""}</span></a>`; }).join("")}</div>` : ""}
     <div class="sezione"><h2>Da sogno</h2><button type="button" class="link-btn" id="vg-sogno">＋ Aggiungi</button></div>
-    ${sogni.length ? `<div class="ct-griglia">${sogni.map((x) => cartolina(x)).join("")}</div>` : `<p class="small muted" style="margin:0 4px 14px">I posti che vuoi vedere prima o poi: quando prenoti, metti le date e diventa un viaggio vero.</p>`}
-    ${fatti.length ? `<div class="sezione"><h2>Dove sei stato</h2></div><div class="timbri">${fatti.map((x) => { const [a, b] = tintaVg(x.dove); return `<a class="timbro" href="#/vita/viaggi/${x.id}" style="--a:${a};--b:${b}"><span><small>${x.dal.slice(0, 4)}</small><b>${esc(x.dove)}</b>${x.voto ? `<i>${"★".repeat(x.voto)}</i>` : x.paese ? `<i>${esc(x.paese)}</i>` : ""}</span></a>`; }).join("")}</div>` : ""}`;
+    ${sogni.length ? `<div class="ct-griglia">${sogni.map((x) => cartolina(x)).join("")}</div>` : `<p class="small muted" style="margin:0 4px 14px">I posti che vuoi vedere prima o poi: quando prenoti, metti le date e diventa un viaggio vero.</p>`}`;
   $("#vg-sogno").onclick = () => modificaViaggio({ sogno: true });
-  fabVita("Nuovo viaggio", () => modificaViaggio({}));
+  $("#vg-nuovo").onclick = () => modificaViaggio({});
 }
 function modificaViaggio(x) {
   const nuovo = !x.id;
