@@ -531,7 +531,11 @@
     }
     if (["film", "libro", "serie"].includes(tipo)) {
       const cop = typeof e.copertina === "string" && e.copertina.length < 400000 ? e.copertina : null;
-      return { copertina: cop, copertina_cercata: !!e.copertina_cercata, ...(["auto", "scelta"].includes(e.copertina_da) ? { copertina_da: e.copertina_da } : {}) };
+      // dove sono arrivato: stagione, puntata e minuto (film: solo il minuto)
+      const n = (v, max) => { v = Math.round(+v); return Number.isFinite(v) && v >= 0 && v <= max ? v : null; };
+      const p = e.punto && typeof e.punto === "object" ? { stagione: n(e.punto.stagione, 99), episodio: n(e.punto.episodio, 999), minuto: n(e.punto.minuto, 600) } : null;
+      const punto = p && Object.values(p).some((v) => v != null) ? Object.fromEntries(Object.entries(p).filter(([, v]) => v != null)) : null;
+      return { copertina: cop, copertina_cercata: !!e.copertina_cercata, ...(["auto", "scelta"].includes(e.copertina_da) ? { copertina_da: e.copertina_da } : {}), ...(punto ? { punto } : {}) };
     }
     return {};
   }

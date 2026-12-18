@@ -1428,3 +1428,13 @@ button.voce .dx { font-size: 20px; color: var(--accent); }
 .quando-pezzo input { flex: 1; min-width: 0; }
 .parti, .parte { grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .quando-pezzo input { width: 100%; }
+
+/* dove sei arrivato con film e serie */
+.punto-box { background: var(--card2, rgba(0,0,0,.03)); border: 1px solid var(--line); border-radius: 14px; padding: 12px 12px 4px; margin-bottom: 14px; }
+.punto-box .ap-et { margin-top: 0; }
+.punto-box #p-finita { margin: 0 0 10px; }
+.passo-num { display: flex; align-items: stretch; gap: 6px; }
+.passo-num input { text-align: center; font-weight: 700; font-size: 18px; min-width: 0; flex: 1; }
+.passo-num button { width: 42px; flex: none; border-radius: 10px; border: 1px solid var(--line); background: var(--card, #fff); color: inherit; font-size: 20px; cursor: pointer; }
+.cu-punto { display: block; font-style: normal; font-size: 12px; font-weight: 600; color: var(--accent); margin-top: 2px; }
+b.cu-punto { display: inline; }
