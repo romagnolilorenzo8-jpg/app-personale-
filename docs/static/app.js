@@ -4130,14 +4130,6 @@ async function rispondi(testo) {
       + (cn.ultimo && r.km ? `<br>Nell'ultimo tratto hai fatto <b>${dec(cn.ultimo, 1)} km/${cb[3]}</b>; con questo rifornimento arrivi a circa <b>${kmIt(cn.autonomia.fino)} km</b>.` : r.km ? "<br>Dal prossimo rifornimento (con i km) ti dico il consumo." : "<br>La prossima volta dimmi anche i km che segna, così calcolo il consumo."),
       azioni: [{ t: "apri", hash: "#/c/" + ve.cartella, etichetta: `Apri ${ve.nome}` }] };
   }
-  if (r.azione === "spesa") {
-    const sp = await Rac.get("spese"); sp.voci = sp.voci || [];
-    const voce = { id: nuovoId(), data: r.ieri ? piuGiorni(oggiIso(), -1) : oggiIso(), importo: Math.round(r.importo * 100) / 100, cat: r.cat, nota: r.nota };
-    sp.voci.push(voce); await Rac.set("spese", sp);
-    const tot = totaleMese(sp, await Rac.get("auto"), meseDi(oggiIso()));
-    return { da: "scrigno", html: `Segnato: <b>${euro(voce.importo)}</b>${voce.nota ? ` per ${esc(voce.nota.toLowerCase())}` : ""} (${catSpesa(voce.cat)[1]}).<br>A ${MESI_L[new Date().getMonth()]} hai speso <b>${euro(tot)}</b>${sp.budget ? ` su ${euro(sp.budget)} di budget` : ""}.`,
-      azioni: [{ t: "apri", hash: "#/vita/spese", etichetta: "Apri le spese" }] };
-  }
   if (r.azione === "acquisto") {
     const x = await api("/api/diario", { method: "POST", json: { tipo: "acquisto", titolo: r.nome, data: r.data, extra: { prezzo: r.prezzo, categoria: r.categoria } } });
     return { da: "scrigno", html: `🛒 Segnato: <b>${esc(x.titolo)}</b>, prezzo pagato <b>${euro(r.prezzo)}</b> (${CATEGORIE_ACQ[r.categoria] || ""}).<br>Quando lo vendi scrivimi <i>ho venduto ${esc(x.titolo.toLowerCase())} a …</i> e ti faccio il bilancio.`,

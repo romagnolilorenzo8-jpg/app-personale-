@@ -56,7 +56,7 @@ const eVeicolo = (c) => !!c && !!cartellaMezzi() && c.padre === cartellaMezzi().
 async function vistaVita(arg) {
   const [sez, sotto] = String(arg || "").split("/");
   if (sez === "studio") return vistaStudio();
-  if (sez === "spese") return vistaSpese(sotto);
+  if (sez === "spese" || sez === "abbonamenti") return vistaSpese();
   if (sez === "prestiti") return vistaPrestiti(sotto);
   if (sez === "viaggi") return sotto ? vistaViaggio(sotto) : vistaViaggi();
   // le vecchie sezioni ora vivono nelle cartelle
@@ -67,10 +67,10 @@ async function vistaVita(arg) {
 /* righe per "Studio e vita" nel Diario */
 async function htmlStudioVita() {
   const [st, sp, au, pr, vi] = await Promise.all(["studio", "spese", "auto", "prestiti", "viaggi"].map((n) => Rac.get(n)));
-  const oggi = oggiIso(), corso = studioInCorso(), m = minutiStudio(st, oggi, oggi), tot = totaleMese(sp, au, meseDi(oggi)), t = totaliPrestiti(pr);
+  const oggi = oggiIso(), corso = studioInCorso(), m = minutiStudio(st, oggi, oggi), t = totaliPrestiti(pr);
   const righe = [
     ["studio", "timer", "Studio", corso ? "Timer acceso" : m ? `Oggi ${durata(m)}` : "Timer e ore per ogni esame"],
-    ["spese", "euro", "Spese", tot ? `${euro(tot)} a ${MESI_L[new Date().getMonth()]}${sp.budget ? ` su ${euro(sp.budget)}` : ""}` : "Budget del mese e abbonamenti"],
+    ["spese", "ripeti", "Abbonamenti", htmlRigheAbbonamenti(sp)],
     ["viaggi", "aereo", "Viaggi", (() => { const l = vi.viaggi || [], p = l.filter((x) => ["futuro", "ora"].includes(statoVg(x))).sort((a, b) => a.dal.localeCompare(b.dal))[0], n = l.filter((x) => statoVg(x) === "fatto").length;
       return [p ? `${p.dove} ${statoVg(p) === "ora" ? "adesso" : tra(giorniA(p.dal))}` : "", n ? `${n} fatt${n === 1 ? "o" : "i"}` : ""].filter(Boolean).join(" · ") || "Quelli fatti e quelli da fare"; })()],
     ["prestiti", "scambio", "Prestiti", t.mi + t.devo ? [t.mi ? `ti devono ${euro(t.mi)}` : "", t.devo ? `devi ${euro(t.devo)}` : ""].filter(Boolean).join(" · ") : (pr.voci || []).some((x) => !x.reso) ? "Oggetti prestati" : "Chi ti deve cosa, e viceversa"],
@@ -164,123 +164,91 @@ function sessioneManuale(aperti, s) {
   $("#sm-del", v) && ($("#sm-del", v).onclick = async () => { const st = await Rac.get("studio"); st.sessioni = (st.sessioni || []).filter((y) => y.id !== s.id); await Rac.set("studio", st); v.chiudi(); vistaStudio(); });
 }
 
-/* ================================================================== SPESE E ABBONAMENTI */
-const CAT_SPESE = [["casa", "Casa", "#5c6f91"], ["spesa", "Spesa", "#4f7d4a"], ["mangiare", "Mangiare fuori", "#b0643c"], ["auto", "Auto e trasporti", "#3f6f6a"],
-  ["svago", "Svago", "#7a5c91"], ["vestiti", "Vestiti", "#9c4a4a"], ["studio", "Studio", "#8a7444"], ["salute", "Salute", "#c0504d"], ["abbonamenti", "Abbonamenti", "#4a6d8c"], ["regali", "Regali", "#a0527a"], ["altro", "Altro", "#7c828c"]];
-const catSpesa = (k) => CAT_SPESE.find((c) => c[0] === k) || CAT_SPESE[CAT_SPESE.length - 1];
-/* tutte le spese di un mese: le voci + i rifornimenti dell'auto */
-function speseMese(sp, au, ym) {
-  const l = (sp.voci || []).filter((x) => meseDi(x.data) === ym);
-  for (const ve of au.veicoli || []) for (const r of ve.rifornimenti || []) if (meseDi(r.data) === ym && r.euro) l.push({ id: "r-" + r.id, data: r.data, importo: r.euro, cat: "auto", nota: `Rifornimento ${ve.nome}`, auto: ve.id });
-  return l.sort((a, b) => b.data.localeCompare(a.data));
+/* ================================================================== ABBONAMENTI: quando hai pagato, quanto dura, quando scade */
+const DURATE_ABB = [[1, "1 mese"], [3, "3 mesi"], [6, "6 mesi"], [12, "1 anno"]];
+const testoDurata = (m) => (m === 12 ? "1 anno" : m === 24 ? "2 anni" : m === 1 ? "1 mese" : `${m} mesi`);
+/* abbonamenti nel formato nuovo (dal, al, mesi); quelli vecchi (prossimo rinnovo) vengono convertiti */
+function listaAbbonamenti(sp) {
+  return (sp.abbonamenti || []).map((a) => {
+    if (a.al || !a.prossimo) return a;
+    const mesi = a.ogni === "anno" ? 12 : 1;
+    return { ...a, al: a.prossimo, dal: piuMesi(a.prossimo, -mesi), mesi };
+  });
 }
-const totaleMese = (sp, au, ym) => speseMese(sp, au, ym).reduce((t, x) => t + x.importo, 0);
-const costoMese = (a) => (a.ogni === "anno" ? a.importo / 12 : a.ogni === "settimana" ? (a.importo * 52) / 12 : a.importo);
-const passoAbb = (a, d) => (a.ogni === "anno" ? piuMesi(d, 12) : a.ogni === "settimana" ? piuGiorni(d, 7) : piuMesi(d, 1));
-/* rinnovi passati: avanzo la data, segno la spesa e aggiorno il calendario */
-async function aggiornaAbbonamenti() {
-  const sp = await Rac.get("spese"); let cambiato = false; const oggi = oggiIso();
-  for (const a of sp.abbonamenti || []) {
-    let giri = 0;
-    while (a.attivo !== false && a.prossimo && a.prossimo < oggi && giri++ < 60) {
-      if (a.segna !== false) { sp.voci = sp.voci || []; sp.voci.push({ id: nuovoId(), data: a.prossimo, importo: a.importo, cat: "abbonamenti", nota: a.nome, abb: a.id }); }
-      a.prossimo = passoAbb(a, a.prossimo); cambiato = true;
-    }
-    if (cambiato && a.app) await collegaCalendario(a, datiRinnovo(a));
-  }
-  if (cambiato) await Rac.set("spese", sp);
-  return sp;
+const datiScadenza = (a) => ({ titolo: `${a.nome} scade · ${euro(a.importo)}`, inizio: a.al, categoria: "personale", icona: "🔁", avviso: a.avviso ?? null,
+  note: `Abbonamento ${a.nome}: ${euro(a.importo)} pagati il ${dataIt(a.dal)}, dal ${dataIt(a.dal)} al ${dataIt(a.al)}.` });
+const costoAlMese = (a) => (a.mesi ? a.importo / a.mesi : a.dal && a.al ? (a.importo * 30.4) / Math.max(1, (new Date(a.al) - new Date(a.dal)) / 864e5) : a.importo);
+function htmlRigheAbbonamenti(sp) {
+  const l = listaAbbonamenti(sp), attivi = l.filter((a) => a.al && a.al >= oggiIso());
+  return attivi.length ? `${attivi.length} attiv${attivi.length === 1 ? "o" : "i"} · ${euro(attivi.reduce((t, a) => t + costoAlMese(a), 0))} al mese` : "Quelli attivi e quando scadono";
 }
-const datiRinnovo = (a) => ({ titolo: `Rinnovo ${a.nome} · ${euro(a.importo)}`, inizio: a.prossimo, categoria: "personale", icona: "🔁", avviso: a.avviso ?? null });
-async function vistaSpese(ymScelto) {
-  const [sp, au] = await Promise.all([aggiornaAbbonamenti(), Rac.get("auto")]);
-  const ym = /^\d{4}-\d{2}$/.test(ymScelto || "") ? ymScelto : meseDi(oggiIso()), corrente = ym === meseDi(oggiIso());
-  const l = speseMese(sp, au, ym), tot = l.reduce((t, x) => t + x.importo, 0), budget = sp.budget || 0;
-  const giorniMese = new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate(), oggiG = corrente ? new Date().getDate() : giorniMese;
-  const perCat = CAT_SPESE.map(([k, n, c]) => ({ k, n, c, t: l.filter((x) => x.cat === k).reduce((s, x) => s + x.importo, 0) })).filter((x) => x.t).sort((a, b) => b.t - a.t);
-  const abb = (sp.abbonamenti || []).filter((a) => a.attivo !== false).sort((a, b) => (a.prossimo || "9").localeCompare(b.prossimo || "9"));
-  const mensili = abb.reduce((t, a) => t + costoMese(a), 0);
-  const perGiorno = {}; for (const x of l) (perGiorno[x.data] = perGiorno[x.data] || []).push(x);
-  const perc = budget ? Math.min(100, Math.round((tot / budget) * 100)) : 0;
-  const prima = meseDi(piuMesi(ym + "-15", -1)), dopo = meseDi(piuMesi(ym + "-15", 1));
-  app.innerHTML = `${testa("Spese", "Quanto spendi, senza sorprese")}
-    <section class="hero spese-hero">
-      <div class="sp-mese"><a href="#/vita/spese/${prima}" class="iconbtn" aria-label="Mese prima">‹</a><b>${nomeMese(ym)}</b>${corrente ? `<span class="iconbtn vuoto-b"></span>` : `<a href="#/vita/spese/${dopo}" class="iconbtn" aria-label="Mese dopo">›</a>`}</div>
-      <div class="sp-tot">${euro(tot)}</div>
-      ${budget ? `<div class="sp-budget"><span class="sp-traccia ${tot > budget ? "oltre" : perc > 80 ? "quasi" : ""}"><i style="width:${perc}%"></i></span>
-        <div class="sp-righe"><span>${tot > budget ? `Oltre di ${euro(tot - budget)}` : `Restano ${euro(budget - tot)}`}</span><button type="button" class="link-btn" id="sp-budget">Budget ${euro(budget)}</button></div>
-        ${corrente && tot <= budget ? `<p class="sp-consiglio">Puoi spendere circa <b>${euro((budget - tot) / Math.max(1, giorniMese - oggiG + 1))}</b> al giorno fino a fine mese.</p>` : ""}</div>`
-        : `<button type="button" class="link-btn sp-budget-nuovo" id="sp-budget">Imposta un budget mensile</button>`}
-    </section>
-    <form class="sp-veloce" id="sp-veloce"><input type="text" name="importo" inputmode="decimal" placeholder="€ 0,00" aria-label="Importo" autocomplete="off"><input type="text" name="nota" placeholder="Per cosa? Es. benzina" aria-label="Per cosa" autocomplete="off"><button class="btn" aria-label="Aggiungi">${svg("piu")}</button>
-      <div class="sp-cats" id="sp-cats">${CAT_SPESE.map(([k, n, c], i) => `<button type="button" class="chip ${i === 0 && !memo.get("ult-cat-spesa") || memo.get("ult-cat-spesa") === k ? "on" : ""}" data-cat="${k}" style="--c:${c}">${n}</button>`).join("")}</div></form>
-    ${perCat.length ? `<div class="sp-categorie">${perCat.map((x) => `<div class="sp-cat"><span><i style="background:${x.c}"></i>${x.n}</span><b>${euro(x.t)}</b><span class="sp-cat-barra"><i style="width:${Math.round((x.t / perCat[0].t) * 100)}%;background:${x.c}"></i></span></div>`).join("")}</div>` : ""}
-    <div class="sezione"><h2>Abbonamenti</h2><button type="button" class="link-btn" id="sp-abb-nuovo">＋ Aggiungi</button></div>
-    ${abb.length ? `<div class="abb-tot"><span>Ti costano <b>${euro(mensili)}</b> al mese</span><span><b>${euro(mensili * 12)}</b> all'anno</span></div>
-      <div class="lista">${abb.map((a) => `<div class="voce" data-abb="${a.id}"><div class="thumb ic">${svg("ripeti")}</div><div class="corpo"><div class="tit">${esc(a.nome)}</div><div class="sub">${euro(a.importo)} ${a.ogni === "anno" ? "all'anno" : a.ogni === "settimana" ? "a settimana" : "al mese"}${a.prossimo ? ` · rinnovo ${tra(giorniA(a.prossimo))}` : ""}</div></div><div class="dx">›</div></div>`).join("")}</div>`
-      : `<p class="small muted" style="margin:0 4px 14px">Netflix, Spotify, palestra, telefono, cloud… Aggiungili: ti dico quanto spendi in un anno e ti ricordo i rinnovi.</p>`}
-    <div class="sezione"><h2>Movimenti</h2></div>
-    ${l.length ? Object.entries(perGiorno).map(([g, xs]) => `<div class="sp-giorno"><div class="sp-gtit"><span>${giorniA(g) === 0 ? "Oggi" : giorniA(g) === -1 ? "Ieri" : dataIt(g).replace(/ \d{4}$/, "")}</span><b>${euro(xs.reduce((t, x) => t + x.importo, 0))}</b></div>
-      <div class="lista">${xs.map((x) => `<div class="voce" data-sp="${x.id}"><span class="sp-pallino" style="background:${catSpesa(x.cat)[2]}"></span><div class="corpo"><div class="tit">${esc(x.nota || catSpesa(x.cat)[1])}</div><div class="sub">${catSpesa(x.cat)[1]}${x.auto ? " · dall'Auto" : x.abb ? " · rinnovo automatico" : ""}</div></div><div class="dx-num"><b>${euro(x.importo)}</b></div></div>`).join("")}</div></div>`).join("")
-      : `<div class="vuoto">Nessuna spesa ${corrente ? "questo mese" : "in questo mese"}. Scrivi l'importo qui sopra e premi ＋.</div>`}`;
-  let cat = memo.get("ult-cat-spesa") || "casa";
-  $("#sp-cats").onclick = (e) => { const b = e.target.closest("[data-cat]"); if (!b) return; cat = b.dataset.cat; $$("#sp-cats .chip").forEach((x) => x.classList.toggle("on", x === b)); };
-  $("#sp-veloce").onsubmit = async (e) => {
-    e.preventDefault(); const f = e.target, imp = numDec(f.importo.value);
-    if (!imp || imp <= 0) { toast("Scrivi quanto hai speso"); f.importo.focus(); return; }
-    const s = await Rac.get("spese"); s.voci = s.voci || [];
-    s.voci.push({ id: nuovoId(), data: corrente ? oggiIso() : ym + "-01", importo: Math.round(imp * 100) / 100, cat, nota: f.nota.value.trim() });
-    memo.set("ult-cat-spesa", cat); await Rac.set("spese", s); toast(`Segnato: ${euro(imp)}`); vistaSpese(ym);
+async function vistaSpese() {
+  const sp = await Rac.get("spese"), oggi = oggiIso();
+  const l = listaAbbonamenti(sp).sort((a, b) => (a.al || "9").localeCompare(b.al || "9"));
+  const attivi = l.filter((a) => a.al && a.al >= oggi), scaduti = l.filter((a) => !a.al || a.al < oggi).sort((a, b) => (b.al || "").localeCompare(a.al || ""));
+  const mese = attivi.reduce((t, a) => t + costoAlMese(a), 0);
+  const card = (a) => {
+    const tot = Math.max(1, giorniA(a.al) - giorniA(a.dal)), passati = Math.min(tot, Math.max(0, -giorniA(a.dal))), g = giorniA(a.al), st = statoData(a.al);
+    return `<button type="button" class="abb-card ${st}" data-abb="${a.id}">
+      <div class="abb-alto"><div><b>${esc(a.nome)}</b><small>${euro(a.importo)}${a.mesi ? ` ogni ${a.mesi === 1 ? "mese" : a.mesi === 12 ? "anno" : testoDurata(a.mesi)}` : ""}</small></div><span class="abb-scad"><em>${g === 0 ? "oggi" : g === 1 ? "domani" : g}</em>${g > 1 ? "giorni" : ""}</span></div>
+      <div class="abb-barra"><i style="width:${Math.round((passati / tot) * 100)}%"></i></div>
+      <div class="abb-date"><span>Pagato il ${dataIt(a.dal)}</span><span>Scade il ${dataIt(a.al)}</span></div></button>`;
   };
-  $("#sp-budget").onclick = async () => { const n = await chiedi("Budget mensile (€)", budget ? String(budget) : "", { tipo: "number", aiuto: "Lascia vuoto per toglierlo." }); if (n === null) return; const s = await Rac.get("spese"); s.budget = numDec(n) || 0; await Rac.set("spese", s); vistaSpese(ym); };
-  $("#sp-abb-nuovo").onclick = () => modificaAbbonamento({}, () => vistaSpese(ym));
+  app.innerHTML = `${testa("Abbonamenti", attivi.length ? `${attivi.length} attiv${attivi.length === 1 ? "o" : "i"}` : "Quelli attivi e quando scadono")}
+    <button type="button" class="btn block vg-aggiungi" id="abb-nuovo">${svg("piu")} Aggiungi un abbonamento</button>
+    ${attivi.length ? `<div class="abb-tot"><span>Ti costano <b>${euro(mese)}</b> al mese</span><span><b>${euro(mese * 12)}</b> all'anno</span></div>
+      <div class="abb-lista">${attivi.map(card).join("")}</div>`
+      : `<div class="consumo-vuoto"><b>Come funziona</b><p>Aggiungi Netflix, Spotify, la palestra…: scrivi quando hai pagato, quanto e per quanto tempo. La scadenza va nel Calendario con il prezzo, così sai quando rinnovare.</p></div>`}
+    ${scaduti.length ? `<div class="sezione"><h2>Scaduti</h2></div><div class="lista">${scaduti.map((a) => `<div class="voce spento" data-abb="${a.id}"><div class="thumb ic">${svg("ripeti")}</div><div class="corpo"><div class="tit">${esc(a.nome)}</div><div class="sub">${euro(a.importo)} · scaduto il ${dataIt(a.al)}</div></div><button type="button" class="chip" data-rinnova="${a.id}">Rinnova</button></div>`).join("")}</div>` : ""}`;
+  $("#abb-nuovo").onclick = () => modificaAbbonamento({}, vistaSpese);
   app.onclick = (e) => {
-    const a = e.target.closest("[data-abb]"); if (a) return modificaAbbonamento(abb.find((x) => x.id === a.dataset.abb), () => vistaSpese(ym));
-    const r = e.target.closest("[data-sp]"); if (!r) return;
-    const x = l.find((y) => y.id === r.dataset.sp); if (x.auto) { const ve = (au.veicoli || []).find((y) => y.id === x.auto); location.hash = ve?.cartella ? "#/c/" + ve.cartella : "#/cartelle"; return; }
-    modificaSpesa(x, () => vistaSpese(ym));
+    const r = e.target.closest("[data-rinnova]"); if (r) { e.stopPropagation(); return rinnovaAbbonamento(l.find((a) => a.id === r.dataset.rinnova)); }
+    const a = e.target.closest("[data-abb]"); if (a) modificaAbbonamento(l.find((x) => x.id === a.dataset.abb), vistaSpese);
   };
 }
-function modificaSpesa(x, dopo) {
-  const v = foglio(`<h3>Spesa ${xBtn}</h3><form id="fsp">
-    <div class="riga"><label class="campo"><span>Importo (€)</span><input type="text" name="importo" inputmode="decimal" value="${String(x.importo).replace(".", ",")}"></label><label class="campo"><span>Giorno</span><input type="date" name="data" value="${esc(x.data)}"></label></div>
-    <label class="campo"><span>Per cosa</span><input type="text" name="nota" value="${esc(x.nota || "")}"></label>
-    <label class="campo"><span>Categoria</span><select name="cat">${CAT_SPESE.map(([k, n]) => `<option value="${k}" ${k === x.cat ? "selected" : ""}>${n}</option>`).join("")}</select></label>
-    <button class="btn block">Salva</button><button type="button" class="btn danger block" id="sp-del" style="margin-top:8px">Elimina</button></form>`);
-  $("#fsp", v).onsubmit = async (e) => {
-    e.preventDefault(); const f = e.target, imp = numDec(f.importo.value); if (!imp) return toast("Importo non valido");
-    const s = await Rac.get("spese"); s.voci = (s.voci || []).map((y) => (y.id === x.id ? { ...y, importo: Math.round(imp * 100) / 100, data: f.data.value || y.data, nota: f.nota.value.trim(), cat: f.cat.value } : y));
-    await Rac.set("spese", s); v.chiudi(); dopo();
-  };
-  $("#sp-del", v).onclick = async () => { const s = await Rac.get("spese"); s.voci = (s.voci || []).filter((y) => y.id !== x.id); await Rac.set("spese", s); v.chiudi(); toast("Eliminata"); dopo(); };
+/* rinnovo: nuovo periodo che parte da oggi (o dalla scadenza, se non è ancora passata), stessa durata e prezzo */
+function rinnovaAbbonamento(a) {
+  const dal = a.al && a.al >= oggiIso() ? a.al : oggiIso();
+  modificaAbbonamento({ ...a, dalVecchio: a.dal, dal, al: a.mesi ? piuMesi(dal, a.mesi) : null, rinnovo: true }, vistaSpese);
 }
 function modificaAbbonamento(a, dopo) {
-  const nuovo = !a.id;
-  const v = foglio(`<h3>${nuovo ? "Nuovo abbonamento" : esc(a.nome)} ${xBtn}</h3><form id="fabb">
-    <label class="campo"><span>Nome</span><input type="text" name="nome" value="${esc(a.nome || "")}" placeholder="Es. Netflix" required autocomplete="off"></label>
-    ${nuovo ? `<div class="ap-chips" id="abb-es">${["Netflix", "Spotify", "Disney+", "Amazon Prime", "Palestra", "Telefono", "iCloud", "Internet casa"].map((t) => `<button type="button" class="chip" data-n="${t}">${t}</button>`).join("")}</div>` : ""}
-    <div class="riga"><label class="campo"><span>Costo (€)</span><input type="text" name="importo" inputmode="decimal" value="${a.importo != null ? String(a.importo).replace(".", ",") : ""}" placeholder="12,99" required></label>
-      <label class="campo"><span>Ogni</span><select name="ogni"><option value="mese">Mese</option><option value="anno" ${a.ogni === "anno" ? "selected" : ""}>Anno</option><option value="settimana" ${a.ogni === "settimana" ? "selected" : ""}>Settimana</option></select></label></div>
-    <label class="campo"><span>Prossimo rinnovo</span><input type="date" name="prossimo" value="${esc(a.prossimo || "")}"></label>
-    <label class="voce switch-voce" style="padding:4px 0 12px"><div class="corpo"><div class="tit">Segna la spesa da solo a ogni rinnovo</div></div><span class="switch"><input type="checkbox" name="segna" ${a.segna === false ? "" : "checked"}></span></label>
-    <label class="voce switch-voce" style="padding:4px 0 12px"><div class="corpo"><div class="tit">Metti il rinnovo nel Calendario</div></div><span class="switch"><input type="checkbox" name="cal" ${a.app ? "checked" : ""}></span></label>
-    <div id="abb-av" ${a.app ? "" : "hidden"}>${avvisiChips(a.avviso)}</div>
-    <button class="btn block">Salva</button>${nuovo ? "" : `<button type="button" class="btn danger block" id="abb-del" style="margin-top:8px">Elimina abbonamento</button>`}</form>`);
-  const avv = leggiAvvisi(v), f = $("#fabb", v);
-  f.cal.onchange = () => { $("#abb-av", v).hidden = !f.cal.checked; };
+  const nuovo = !a.id; let mesi = a.mesi ?? (nuovo ? 1 : null);
+  const v = foglio(`<h3>${nuovo ? "Nuovo abbonamento" : a.rinnovo ? `Rinnovo ${esc(a.nome)}` : esc(a.nome)} ${xBtn}</h3><form id="fabb">
+    <label class="campo"><span>Cosa</span><input type="text" name="nome" value="${esc(a.nome || "")}" placeholder="Es. Netflix" required autocomplete="off"></label>
+    ${nuovo ? `<div class="ap-chips" id="abb-es" style="margin:-4px 0 12px">${["Netflix", "Spotify", "Disney+", "Amazon Prime", "DAZN", "Palestra", "Telefono", "iCloud"].map((t) => `<button type="button" class="chip" data-n="${t}">${t}</button>`).join("")}</div>` : ""}
+    <div class="riga"><label class="campo"><span>Quanto hai pagato (€)</span><input type="text" name="importo" inputmode="decimal" value="${a.importo != null ? String(a.importo).replace(".", ",") : ""}" placeholder="12,99" required></label>
+      <label class="campo"><span>Pagato il</span><input type="date" name="dal" value="${esc(a.dal || oggiIso())}"></label></div>
+    <div class="campo"><span>Quanto dura</span><div class="ap-chips" id="abb-dur">${DURATE_ABB.map(([m, t]) => `<button type="button" class="chip" data-m="${m}">${t}</button>`).join("")}<button type="button" class="chip" data-m="">Fino al…</button></div></div>
+    <label class="campo"><span>Scade il</span><input type="date" name="al" value="${esc(a.al || "")}"></label>
+    ${avvisiChips(a.avviso)}
+    <p class="small muted" style="margin:-4px 4px 12px">La scadenza va nel Calendario con il prezzo${calAutomatico() ? " e ti apro l'evento per l'iPhone" : ""}.</p>
+    <button class="btn block">Salva</button>
+    ${nuovo || a.rinnovo ? "" : `<button type="button" class="btn sec block" id="abb-rinnova" style="margin-top:8px">Ho rinnovato: nuovo periodo</button><button type="button" class="btn danger block" id="abb-del" style="margin-top:8px">Elimina abbonamento</button>`}</form>`);
+  const f = $("#fabb", v), avv = leggiAvvisi(v);
+  const disegna = () => $$("#abb-dur [data-m]", v).forEach((b) => b.classList.toggle("on", String(mesi ?? "") === b.dataset.m));
+  const ricalcola = () => { if (mesi && f.dal.value) f.al.value = piuMesi(f.dal.value, mesi); };
+  $("#abb-dur", v).onclick = (e) => { const b = e.target.closest("[data-m]"); if (!b) return; mesi = b.dataset.m ? +b.dataset.m : null; disegna(); if (mesi) ricalcola(); else f.al.focus(); };
+  f.dal.oninput = ricalcola;
+  f.al.oninput = () => { if (mesi && f.al.value !== piuMesi(f.dal.value, mesi)) { mesi = null; disegna(); } };
   $("#abb-es", v) && ($("#abb-es", v).onclick = (e) => { const b = e.target.closest("[data-n]"); if (b) { f.nome.value = b.dataset.n; f.importo.focus(); } });
+  disegna(); if (!f.al.value) ricalcola();
   f.onsubmit = async (e) => {
-    e.preventDefault(); const imp = numDec(f.importo.value); if (!f.nome.value.trim() || !imp) return toast("Nome e costo");
-    const s = await Rac.get("spese"); s.abbonamenti = s.abbonamenti || [];
-    const x = { ...a, id: a.id || nuovoId(), nome: f.nome.value.trim(), importo: Math.round(imp * 100) / 100, ogni: f.ogni.value, prossimo: f.prossimo.value || null, segna: f.segna.checked, avviso: avv(), attivo: true };
-    const ev = await collegaCalendario(x, f.cal.checked && x.prossimo ? datiRinnovo(x) : null);
-    s.abbonamenti = nuovo ? [...s.abbonamenti, x] : s.abbonamenti.map((y) => (y.id === a.id ? x : y));
-    await Rac.set("spese", s); v.chiudi(); toast("Salvato"); versoIphone([ev]); dopo();
+    e.preventDefault(); const imp = numDec(f.importo.value);
+    if (!f.nome.value.trim() || !imp) return toast("Scrivi cosa e quanto hai pagato");
+    if (!f.al.value || f.al.value < f.dal.value) return toast("Metti quando scade");
+    const s = await Rac.get("spese"), lista = listaAbbonamenti(s);
+    const x = { ...a, id: a.id || nuovoId(), nome: f.nome.value.trim(), importo: Math.round(imp * 100) / 100, dal: f.dal.value || oggiIso(), al: f.al.value, mesi, avviso: avv() };
+    delete x.rinnovo; delete x.dalVecchio; delete x.prossimo; delete x.ogni; delete x.segna; delete x.attivo;
+    if (a.rinnovo) x.storico = [...(a.storico || []), { dal: a.dalVecchio || null, al: lista.find((y) => y.id === a.id)?.al || null, importo: lista.find((y) => y.id === a.id)?.importo ?? null }].filter((p) => p.al);
+    const ev = await collegaCalendario(x, datiScadenza(x));
+    s.abbonamenti = lista.some((y) => y.id === x.id) ? lista.map((y) => (y.id === x.id ? x : y)) : [...lista, x];
+    await Rac.set("spese", s); v.chiudi(); toast(a.rinnovo ? "Rinnovato" : "Salvato"); versoIphone([ev]); dopo();
   };
+  $("#abb-rinnova", v) && ($("#abb-rinnova", v).onclick = () => { v.chiudi(); rinnovaAbbonamento(a); });
   $("#abb-del", v) && ($("#abb-del", v).onclick = async () => {
-    if (!(await conferma(`Eliminare ${a.nome}?`, "Elimina", "Le spese già segnate restano."))) return;
+    if (!(await conferma(`Eliminare ${a.nome}?`, "Elimina", "Lo togli anche dal Calendario."))) return;
     await collegaCalendario(a, null);
-    const s = await Rac.get("spese"); s.abbonamenti = (s.abbonamenti || []).filter((y) => y.id !== a.id); await Rac.set("spese", s); v.chiudi(); dopo();
+    const s = await Rac.get("spese"); s.abbonamenti = listaAbbonamenti(s).filter((y) => y.id !== a.id); await Rac.set("spese", s); v.chiudi(); dopo();
   });
 }
 
@@ -368,7 +336,7 @@ function nuovoMezzo(padre) {
 /* la scheda del mezzo, in cima alla sua cartella */
 async function disegnaVeicolo(el, c, ricarica) {
   const ve = await veicoloDi(c), t = statoTagliando(ve), cn = consumi(ve), bici = ve.tipo === "bici";
-  const riga = (k, n) => { const s = ve.scadenze[k]; const st = statoData(s?.data); return `<button type="button" class="voce sc-auto ${st}" data-sc="${k}"><div class="corpo"><div class="tit">${n}</div><div class="sub">${s?.data ? `${dataIt(s.data)} · ${tra(giorniA(s.data))}` : "Tocca per mettere la data"}</div></div>${s?.data ? `<span class="pill-st ${st}">${st === "scaduta" ? "Scaduta" : st === "urgente" ? "Urgente" : st === "vicina" ? "Tra poco" : "OK"}</span>` : `<div class="dx">›</div>`}</button>`; };
+  const riga = (k, n) => { const s = ve.scadenze[k]; const st = statoData(s?.data); return `<button type="button" class="voce sc-auto ${st}" data-sc="${k}"><div class="corpo"><div class="tit">${n}</div><div class="sub">${s?.data ? `scade il ${dataIt(s.data)} · ${tra(giorniA(s.data))}` : k === "revisione" ? "Tocca e scrivi quando l'hai fatta" : "Tocca e scrivi quando l'hai pagato"}</div></div>${s?.data ? `<span class="pill-st ${st}">${st === "scaduta" ? "Scaduta" : st === "urgente" ? "Urgente" : st === "vicina" ? "Tra poco" : "OK"}</span>` : `<div class="dx">›</div>`}</button>`; };
   el.innerHTML = `<section class="hero auto-hero"><div class="ah-km"><small>${ve.targa ? esc(ve.targa) : "Contachilometri"}</small><b>${ve.km != null ? kmIt(ve.km) : "—"}</b><span>km</span></div>
       <div class="ah-tasti"><button type="button" class="btn sec" id="ve-km">Dati</button>${bici ? "" : `<button type="button" class="btn" id="ve-rif">${svg("piu")} Rifornimento</button>`}</div></section>
     ${bici ? "" : `<div class="sezione"><h2>Consumi</h2>${ve.rifornimenti.length ? `<button type="button" class="link-btn" id="ve-rif-tutti">Rifornimenti (${ve.rifornimenti.length})</button>` : ""}</div>
@@ -406,22 +374,29 @@ function elencoRifornimenti(ve, dopo) {
     <div class="lista">${ve.rifornimenti.slice().sort((a, b) => b.data.localeCompare(a.data) || (b.km || 0) - (a.km || 0)).map((r) => `<div class="voce" data-rif="${r.id}"><div class="corpo"><div class="tit">${r.euro ? euro(r.euro) : "Rifornimento"} · ${dec(litriDi(r, ve), 1)} ${carburanteDi(ve)[3]}${r.litri ? "" : " circa"}</div><div class="sub">${dataIt(r.data)}${r.km ? ` · ${kmIt(r.km)} km` : ""}</div></div><div class="dx">›</div></div>`).join("")}</div>`);
   v.onclick = (e) => { const r = e.target.closest("[data-rif]"); if (r) { v.chiudi(); modificaRifornimento(ve, ve.rifornimenti.find((x) => x.id === r.dataset.rif), dopo); } };
 }
+/* quanto dura ogni scadenza (mesi): la revisione 2 anni, bollo e assicurazione 1 anno (l'assicurazione anche 6 mesi) */
+const DURATA_SCAD = { revisione: [[24, "2 anni"], [48, "4 anni (auto nuova)"]], bollo: [[12, "1 anno"]], assicurazione: [[12, "1 anno"], [6, "6 mesi"]] };
+const datiScadAuto = (ve, n, data) => ({ titolo: `Scadenza ${n.toLowerCase()} ${ve.nome}${ve.targa ? ` (${ve.targa})` : ""}`, inizio: data, categoria: "veicoli", icona: "🚗", avviso: null });
 function modificaScadenzaAuto(ve, k, dopo) {
-  const n = SCAD_AUTO.find((x) => x[0] === k)[1], s = ve.scadenze[k] || {};
+  const n = SCAD_AUTO.find((x) => x[0] === k)[1], s = ve.scadenze[k] || {}, durate = DURATA_SCAD[k];
+  let mesi = s.mesi || durate[0][0];
   const v = foglio(`<h3>${n} · ${esc(ve.nome)} ${xBtn}</h3><form id="fsa">
+    <label class="campo"><span>${k === "revisione" ? "Fatta il" : "Pagato il"}</span><input type="date" name="fatta" value="${esc(s.fatta || "")}"></label>
+    <div class="campo"><span>Dura</span><div class="ap-chips" id="sa-dur">${durate.map(([m, t]) => `<button type="button" class="chip" data-m="${m}">${t}</button>`).join("")}</div></div>
     <label class="campo"><span>Scade il</span><input type="date" name="data" value="${esc(s.data || "")}"></label>
-    <div class="ap-chips" id="sa-rapidi">${s.data ? `<button type="button" class="chip" data-rinn="${k === "revisione" ? 24 : 12}">Fatta: rinnova di ${k === "revisione" ? "2 anni" : "1 anno"}</button>` : ""}</div>
-    ${avvisiChips(s.avviso)}
-    <p class="small muted">La metto nel Calendario${calAutomatico() ? " e ti apro l'evento per l'iPhone" : ""}. Le ricevute vanno nella cartella ${esc(n)}.</p>
-    <button class="btn block">Salva</button>${s.data ? `<button type="button" class="btn danger block" id="sa-del" style="margin-top:8px">Togli la data</button>` : ""}</form>`);
-  const avv = leggiAvvisi(v), f = $("#fsa", v);
-  $("#sa-rapidi", v).onclick = (e) => { const b = e.target.closest("[data-rinn]"); if (b) f.data.value = piuMesi(s.data, +b.dataset.rinn); };
+    <p class="small muted" style="margin:-4px 4px 12px">Nel Calendario metto “Scadenza ${n.toLowerCase()}” per tutto il giorno della scadenza${calAutomatico() ? " (e ti apro l'evento per l'iPhone)" : ""}. Le ricevute vanno nella cartella ${esc(n)}.</p>
+    <button class="btn block">Salva</button>${s.data ? `<button type="button" class="btn danger block" id="sa-del" style="margin-top:8px">Togli</button>` : ""}</form>`);
+  const f = $("#fsa", v);
+  const disegna = () => $$("#sa-dur [data-m]", v).forEach((b) => b.classList.toggle("on", +b.dataset.m === mesi));
+  const calcola = () => { if (f.fatta.value) f.data.value = piuMesi(f.fatta.value, mesi); };
+  $("#sa-dur", v).onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) { mesi = +b.dataset.m; disegna(); calcola(); } };
+  f.fatta.oninput = calcola; disegna();
   const salva = async (data) => {
-    const x = { ...s, data: data || null, avviso: avv() };
-    const ev = await collegaCalendario(x, data ? { titolo: `${n} ${ve.nome}${ve.targa ? ` (${ve.targa})` : ""}`, inizio: data, categoria: "veicoli", icona: "🚗", avviso: x.avviso } : null);
-    ve.scadenze[k] = x; await salvaVeicolo(ve); v.chiudi(); toast("Salvato"); versoIphone([ev]); dopo();
+    const x = { ...s, fatta: f.fatta.value || null, mesi, data: data || null, avviso: null };
+    const ev = await collegaCalendario(x, data ? datiScadAuto(ve, n, data) : null);
+    ve.scadenze[k] = x; await salvaVeicolo(ve); v.chiudi(); toast(data ? `Scade il ${dataIt(data)}` : "Tolta"); versoIphone([ev]); dopo();
   };
-  f.onsubmit = (e) => { e.preventDefault(); salva(f.data.value); };
+  f.onsubmit = (e) => { e.preventDefault(); if (!f.data.value) return toast("Scrivi quando l'hai fatta"); salva(f.data.value); };
   $("#sa-del", v) && ($("#sa-del", v).onclick = () => salva(null));
 }
 function modificaTagliando(ve, dopo) {
@@ -430,15 +405,15 @@ function modificaTagliando(ve, dopo) {
     <div class="riga"><label class="campo"><span>Ogni quanti km</span><input type="text" name="ogniKm" inputmode="numeric" value="${t.ogniKm || ""}" placeholder="15000"></label><label class="campo"><span>O ogni quanti mesi</span><input type="number" name="ogniMesi" inputmode="numeric" value="${t.ogniMesi || ""}" placeholder="12"></label></div>
     <div class="riga"><label class="campo"><span>Ultimo fatto a (km)</span><input type="text" name="ultimoKm" inputmode="numeric" value="${t.ultimoKm ?? ""}"></label><label class="campo"><span>Il giorno</span><input type="date" name="ultimaData" value="${esc(t.ultimaData || "")}"></label></div>
     <button type="button" class="chip" id="ta-oggi">Fatto oggi a ${ve.km != null ? kmIt(ve.km) + " km" : "questi km"}</button>
-    <div style="height:10px"></div>${avvisiChips(t.avviso)}
+    <div style="height:12px"></div>
     <button class="btn block">Salva</button></form>`);
-  const avv = leggiAvvisi(v), f = $("#fta", v);
+  const avv = () => null, f = $("#fta", v);
   $("#ta-oggi", v).onclick = () => { f.ultimaData.value = oggiIso(); if (ve.km != null) f.ultimoKm.value = ve.km; };
   f.onsubmit = async (e) => {
     e.preventDefault();
     const x = { ...t, ogniKm: numIt(f.ogniKm.value), ogniMesi: +f.ogniMesi.value || null, ultimoKm: numIt(f.ultimoKm.value), ultimaData: f.ultimaData.value || null, avviso: avv() };
     ve.tagliando = x; const st = statoTagliando(ve);
-    const ev = await collegaCalendario(x, st?.data ? { titolo: `Tagliando ${ve.nome}`, inizio: st.data, categoria: "veicoli", icona: "🔧", avviso: x.avviso } : null);
+    const ev = await collegaCalendario(x, st?.data ? { titolo: `Scadenza tagliando ${ve.nome}`, inizio: st.data, categoria: "veicoli", icona: "🔧", avviso: null } : null);
     await salvaVeicolo(ve); v.chiudi(); toast("Salvato"); versoIphone([ev]); dopo();
   };
 }
