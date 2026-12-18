@@ -1612,3 +1612,80 @@ button.voce { width: 100%; text-align: left; font: inherit; color: inherit; curs
 .valigia .df-voce.fatta .tit { text-decoration: line-through; color: var(--muted); }
 .vg-hero > span { display: block; }
 .auto-hero .btn:not(.sec), .studio-hero .btn:not(.sec) { color: var(--on-accent); }
+
+/* ---------- viaggi: cartoline */
+.cartolina { position: relative; display: flex; flex-direction: column; justify-content: flex-end; flex: none; width: 236px; height: 156px; border-radius: 20px; overflow: hidden; text-decoration: none; color: #fff; isolation: isolate;
+  background: linear-gradient(160deg, var(--a) 0%, var(--b) 55%, var(--c) 100%); box-shadow: 0 16px 30px -18px color-mix(in srgb, var(--c) 80%, transparent); padding: 14px 16px; }
+.cartolina .ct-sole { position: absolute; width: 120px; height: 120px; border-radius: 50%; right: -26px; top: -30px; background: radial-gradient(circle, rgba(255,255,255,.55), rgba(255,255,255,0) 68%); z-index: -1; }
+.cartolina .ct-onde { position: absolute; inset: auto -10% -18px -10%; height: 70px; z-index: -1; opacity: .35;
+  background: repeating-radial-gradient(ellipse at 50% 120%, transparent 0 9px, rgba(255,255,255,.55) 9px 10px); }
+.cartolina .ct-testo small { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; opacity: .85; }
+.cartolina .ct-testo b { display: block; font-family: var(--serif); font-size: 27px; line-height: 1.05; margin: 2px 0 3px; text-shadow: 0 2px 12px rgba(0,0,0,.18); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cartolina .ct-testo em { font-style: normal; font-size: 12.5px; opacity: .9; }
+.cartolina .ct-giorni { position: absolute; top: 12px; left: 14px; display: flex; flex-direction: column; align-items: center; min-width: 50px; padding: 6px 8px; border-radius: 13px; background: rgba(255,255,255,.2); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); font-size: 10.5px; line-height: 1.1; }
+.cartolina .ct-giorni b { font-family: var(--serif); font-size: 22px; }
+.cartolina .ct-giorni.ora b { font-size: 16px; }
+.cartolina .ct-giorni.sogno { min-width: 0; padding: 7px; }
+.cartolina .ct-giorni .ico { width: 16px; height: 16px; }
+.cartolina .ct-timbro { position: absolute; top: 12px; right: 14px; border: 1.5px dashed rgba(255,255,255,.75); border-radius: 50%; width: 52px; height: 52px; display: grid; place-items: center; font-weight: 700; font-size: 12px; transform: rotate(-12deg); }
+.cartolina.sogno { filter: saturate(.75); }
+.cartolina.grande { width: 100%; height: 210px; border-radius: 24px; padding: 20px; margin: 4px 0 10px; }
+.cartolina.grande .ct-testo b { font-size: 40px; }
+.cartolina.grande .ct-giorni { top: 16px; left: 18px; min-width: 66px; padding: 8px 10px; }
+.cartolina.grande .ct-giorni b { font-size: 30px; }
+.cartolina.nuova { background: var(--card); border: 1.5px dashed var(--line2, var(--line)); color: var(--text); box-shadow: none; align-items: flex-start; justify-content: center; gap: 4px; font: inherit; text-align: left; cursor: pointer; }
+.cartolina.nuova span { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: var(--oro-soft); color: var(--oro); margin-bottom: 4px; }
+.cartolina.nuova b { font-family: var(--serif); font-size: 20px; }
+.cartolina.nuova em { font-style: normal; font-size: 12.5px; color: var(--muted); }
+.ct-scorri { display: flex; gap: 12px; overflow-x: auto; padding: 2px 2px 14px; margin: 0 -2px; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.ct-scorri::-webkit-scrollbar { display: none; }
+.ct-scorri > * { scroll-snap-align: start; }
+.ct-griglia { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+.ct-griglia .cartolina { width: auto; height: 128px; padding: 12px; }
+.ct-griglia .cartolina .ct-testo b { font-size: 21px; }
+.ct-griglia .cartolina .ct-giorni { min-width: 42px; padding: 5px 6px; }
+.ct-griglia .cartolina .ct-giorni b { font-size: 18px; }
+.ct-hero { position: relative; }
+.ct-mod { position: absolute; top: 18px; right: 16px; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255,255,255,.22); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); color: #fff; display: grid; place-items: center; cursor: pointer; }
+.ct-mod .ico { width: 18px; height: 18px; }
+.vg-numeri { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 4px 0 6px; }
+.vg-numeri div { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 4px; text-align: center; }
+.vg-numeri b { display: block; font-family: var(--serif); font-size: 24px; }
+.vg-numeri small { font-size: 11px; color: var(--muted); }
+.timbri { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 10px; }
+.timbro { aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; text-decoration: none; color: var(--b); background: color-mix(in srgb, var(--a) 12%, var(--card)); border: 2px dashed color-mix(in srgb, var(--b) 60%, transparent); padding: 8px; text-align: center; }
+.timbro:nth-child(3n+1) { transform: rotate(-6deg); } .timbro:nth-child(3n+2) { transform: rotate(4deg); } .timbro:nth-child(3n) { transform: rotate(-2deg); }
+.timbro span { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; max-width: 100%; }
+.timbro small { font-size: 10.5px; font-weight: 700; letter-spacing: .12em; opacity: .8; }
+.timbro b { font-family: var(--serif); font-size: 16px; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; max-width: 100%; white-space: nowrap; }
+.timbro i { font-style: normal; font-size: 10.5px; opacity: .8; overflow: hidden; text-overflow: ellipsis; max-width: 100%; white-space: nowrap; }
+.vg-ricordo textarea { width: 100%; border: 0; background: transparent; min-height: 90px; padding: 6px 0 0; font: inherit; color: inherit; resize: vertical; box-shadow: none; }
+.vg-ricordo .stelle-input { margin-bottom: 4px; }
+
+/* ---------- mezzi e salute nelle cartelle */
+.tipi-mezzo { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 14px; }
+.tipi-mezzo button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 0; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.tipi-mezzo button span { font-size: 22px; }
+.tipi-mezzo button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+.mezzo-ico { font-size: 22px; }
+#veicolo-box .auto-hero { margin-bottom: 4px; }
+.salute-box { margin-bottom: 8px; }
+.dosi { display: grid; gap: 8px; margin-bottom: 10px; }
+.dose { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.dose-check { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #9c4a4a; display: grid; place-items: center; flex: none; }
+.dose-check .ico { width: 16px; height: 16px; color: #fff; }
+.dose.on { background: color-mix(in srgb, #9c4a4a 8%, var(--card)); }
+.dose.on .dose-check { background: #9c4a4a; }
+.dose.on .dose-nome b { text-decoration: line-through; color: var(--muted); }
+.dose-ora { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 15px; min-width: 46px; }
+.dose-nome { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dose-nome small { color: var(--muted); font-size: 12.5px; }
+.dose-mod { color: var(--faint); font-size: 22px; padding: 0 4px; }
+.sa-finiti { margin: 0 0 10px; }
+.sa-finiti summary { color: var(--muted); font-size: 13.5px; margin: 0 4px 8px; cursor: pointer; }
+.sa-due { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sa-card { text-align: left; border-radius: 16px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.sa-card small { color: var(--muted); font-size: 12px; }
+.sa-card b { font-family: var(--serif); font-size: 24px; }
+.sa-card span { font-size: 12px; color: var(--muted); line-height: 1.3; }
+.sa-emerg b { color: #9c4a4a; }

@@ -1,4 +1,4 @@
-/* LifeApp — "La tua vita": auto, spese e abbonamenti, abitudini, studio, prestiti, salute, viaggi.
+/* LifeApp — studio, spese e abbonamenti, prestiti e viaggi (nel Diario); mezzi e salute (nelle loro cartelle).
    Ogni sezione è una "raccolta" (un oggetto JSON salvato sul telefono o sul server di casa, incluso nel backup).
    Usa le funzioni comuni di app.js (api, foglio, toast, svg, esc, euro, dataIt, oggiIso, giorniA, piuGiorni…). */
 "use strict";
@@ -43,154 +43,44 @@ async function collegaCalendario(ref, dati) {
 }
 const versoIphone = (lista) => { lista = lista.filter(Boolean); if (lista.length && fileCalAuto()) setTimeout(() => apriIcs(lista.length === 1 ? lista[0] : lista), 450); };
 
-const testa = (titolo, sotto, indietro = "#/vita") => `<div class="top"><a class="iconbtn" href="${indietro}" aria-label="Indietro">‹</a><h1>${titolo}<small>${sotto}</small></h1></div>`;
+const testa = (titolo, sotto, indietro = "#/diario") => `<div class="top"><a class="iconbtn" href="${indietro}" aria-label="Indietro">‹</a><h1>${titolo}<small>${sotto}</small></h1></div>`;
 const fabVita = (etichetta, fn) => { const b = document.createElement("button"); b.className = "fab"; b.innerHTML = "<span>＋</span>"; b.setAttribute("aria-label", etichetta); b.onclick = fn; app.appendChild(b); };
 
-/* ------------------------------------------------------------------ hub "La tua vita" */
-const SEZIONI_VITA = [
-  ["abitudini", "fiamma", "Abitudini", "Le tue routine di ogni giorno"],
-  ["studio", "timer", "Studio", "Timer e ore per ogni esame"],
-  ["spese", "euro", "Spese", "Budget del mese e abbonamenti"],
-  ["auto", "auto", "Auto", "Scadenze, tagliando e rifornimenti"],
-  ["salute", "cuore", "Salute", "Farmaci, visite e vaccini"],
-  ["prestiti", "scambio", "Prestiti", "Chi ti deve cosa, e viceversa"],
-  ["viaggi", "aereo", "Viaggi", "Programmati, sognati e fatti"],
-];
+/* ------------------------------------------------------------------ dove stanno le cose
+   Studio, Spese e Prestiti: nel Diario (Studio e vita). Viaggi: nel Diario, con le cartoline.
+   I mezzi: dentro la loro cartella in "Mezzi di trasporto". Farmaci, vaccini, emergenza: nella cartella "Salute". */
+const GIORNI_C = ["D", "L", "M", "M", "G", "V", "S"];
+const cartellaMezzi = () => (S.cartelle || []).find((c) => c.padre == null && /^mezzi di trasporto/i.test(c.nome));
+const cartellaSalute = () => (S.cartelle || []).find((c) => c.padre == null && /^salute$/i.test(c.nome.trim()));
+const eVeicolo = (c) => !!c && !!cartellaMezzi() && c.padre === cartellaMezzi().id;
 async function vistaVita(arg) {
   const [sez, sotto] = String(arg || "").split("/");
-  if (sez === "abitudini") return vistaAbitudini();
   if (sez === "studio") return vistaStudio();
   if (sez === "spese") return vistaSpese(sotto);
-  if (sez === "auto") return sotto ? vistaVeicolo(sotto) : vistaAuto();
-  if (sez === "salute") return vistaSalute();
   if (sez === "prestiti") return vistaPrestiti(sotto);
   if (sez === "viaggi") return sotto ? vistaViaggio(sotto) : vistaViaggi();
-  const [ab, sp, au, st, pr, sa, vi] = await Promise.all(["abitudini", "spese", "auto", "studio", "prestiti", "salute", "viaggi"].map((n) => Rac.get(n)));
-  const oggi = oggiIso();
-  const sub = {
-    abitudini: (() => { const l = abitudiniDiOggi(ab); return l.length ? `${l.filter((x) => x.fatta).length} di ${l.length} fatte oggi` : "Le tue routine di ogni giorno"; })(),
-    studio: (() => { const m = minutiStudio(st, oggi, oggi); return studioInCorso() ? "Timer acceso" : m ? `Oggi ${durata(m)}` : "Timer e ore per ogni esame"; })(),
-    spese: (() => { const t = totaleMese(sp, au, meseDi(oggi)); return t ? `${euro(t)} a ${MESI_L[new Date().getMonth()]}` : "Budget del mese e abbonamenti"; })(),
-    auto: (() => { const s = prossimeScadenzeAuto(au)[0]; return s ? `${s.nome}: ${tra(giorniA(s.data))}` : "Scadenze, tagliando e rifornimenti"; })(),
-    salute: (() => { const f = (sa.farmaci || []).filter(farmacoAttivo); return f.length ? `${f.length} farmac${f.length === 1 ? "o" : "i"} in corso` : "Farmaci, visite e vaccini"; })(),
-    prestiti: (() => { const t = totaliPrestiti(pr); return t.mi + t.devo ? [t.mi ? `ti devono ${euro(t.mi)}` : "", t.devo ? `devi ${euro(t.devo)}` : ""].filter(Boolean).join(" · ") : (pr.voci || []).some((x) => !x.reso) ? "Prestiti aperti" : "Chi ti deve cosa, e viceversa"; })(),
-    viaggi: (() => { const p = (vi.viaggi || []).filter((x) => x.dal && x.dal >= oggi).sort((a, b) => a.dal.localeCompare(b.dal))[0]; return p ? `${p.dove} ${tra(giorniA(p.dal))}` : "Programmati, sognati e fatti"; })(),
-  };
-  app.innerHTML = `${testa("La tua vita", "Tutto quello che conta, in un posto", "#/diario")}
-    <div class="vita-griglia">${SEZIONI_VITA.map(([k, ico, nome]) => `<a class="vita-tile" href="#/vita/${k}"><span class="vt-ico">${svg(ico)}</span><b>${nome}</b><small>${esc(sub[k])}</small></a>`).join("")}</div>`;
+  // le vecchie sezioni ora vivono nelle cartelle
+  if (sez === "auto" && cartellaMezzi()) return location.replace("#/c/" + cartellaMezzi().id);
+  if (sez === "salute" && cartellaSalute()) return location.replace("#/c/" + cartellaSalute().id);
+  location.replace("#/diario");
 }
-/* riquadro nel Diario */
-function htmlVitaDiario() {
-  return `<div class="sezione"><h2>La tua vita</h2><a href="#/vita">Apri</a></div>
-    <div class="vita-righe">${SEZIONI_VITA.map(([k, ico, nome]) => `<a class="vita-mini" href="#/vita/${k}"><span class="vt-ico">${svg(ico)}</span><span>${nome}</span></a>`).join("")}</div>`;
+/* righe per "Studio e vita" nel Diario */
+async function htmlStudioVita() {
+  const [st, sp, au, pr] = await Promise.all(["studio", "spese", "auto", "prestiti"].map((n) => Rac.get(n)));
+  const oggi = oggiIso(), corso = studioInCorso(), m = minutiStudio(st, oggi, oggi), tot = totaleMese(sp, au, meseDi(oggi)), t = totaliPrestiti(pr);
+  const righe = [
+    ["studio", "timer", "Studio", corso ? "Timer acceso" : m ? `Oggi ${durata(m)}` : "Timer e ore per ogni esame"],
+    ["spese", "euro", "Spese", tot ? `${euro(tot)} a ${MESI_L[new Date().getMonth()]}${sp.budget ? ` su ${euro(sp.budget)}` : ""}` : "Budget del mese e abbonamenti"],
+    ["prestiti", "scambio", "Prestiti", t.mi + t.devo ? [t.mi ? `ti devono ${euro(t.mi)}` : "", t.devo ? `devi ${euro(t.devo)}` : ""].filter(Boolean).join(" · ") : (pr.voci || []).some((x) => !x.reso) ? "Oggetti prestati" : "Chi ti deve cosa, e viceversa"],
+  ];
+  return righe.map(([k, ico, nome, sub]) => `<a class="voce dm-tile" href="#/vita/${k}"><div class="thumb">${svg(ico)}</div><div class="corpo"><div class="tit">${nome}</div><div class="sub">${esc(sub)}</div></div><div class="dx">›</div></a>`).join("");
 }
-
-/* ================================================================== ABITUDINI */
-const GIORNI_C = ["D", "L", "M", "M", "G", "V", "S"];
-const COLORI_AB = ["#3f6f6a", "#8a7444", "#5c6f91", "#9c4a4a", "#7a5c91", "#b0643c", "#4f7d4a"];
-const abitudineOggi = (a, g = oggiIso()) => !a.giorni?.length || a.giorni.includes(new Date(g + "T12:00").getDay());
-const fattaIl = (ab, id, g) => (ab.fatti?.[g] || []).includes(id);
-function abitudiniDiOggi(ab, g = oggiIso()) { return (ab.lista || []).filter((a) => !a.archiviata && abitudineOggi(a, g)).map((a) => ({ ...a, fatta: fattaIl(ab, a.id, g) })); }
-function serieAbitudine(ab, a) {
-  // giorni di fila (solo quelli previsti); oggi non ancora fatto non interrompe la serie
-  let g = oggiIso(), n = 0, migliore = 0, cur = 0;
-  if (!fattaIl(ab, a.id, g)) g = piuGiorni(g, -1);
-  for (let i = 0; i < 730; i++, g = piuGiorni(g, -1)) {
-    if (!abitudineOggi(a, g)) continue;
-    if (fattaIl(ab, a.id, g)) n++; else break;
-  }
-  // record
-  const date = Object.keys(ab.fatti || {}).sort();
-  if (date.length) for (let d = date[0]; d <= oggiIso(); d = piuGiorni(d, 1)) {
-    if (!abitudineOggi(a, d)) continue;
-    if (fattaIl(ab, a.id, d)) { cur++; migliore = Math.max(migliore, cur); } else if (d !== oggiIso()) cur = 0;
-  }
-  return { n, migliore: Math.max(migliore, n) };
-}
-async function segnaAbitudine(id, g = oggiIso()) {
-  const ab = await Rac.get("abitudini"); ab.fatti = ab.fatti || {};
-  const l = new Set(ab.fatti[g] || []); const ora = !l.has(id);
-  ora ? l.add(id) : l.delete(id);
-  ab.fatti[g] = [...l]; if (!ab.fatti[g].length) delete ab.fatti[g];
-  await Rac.set("abitudini", ab); return { ab, ora };
-}
-function htmlAbitudiniOggi(ab) {
-  const l = abitudiniDiOggi(ab); if (!l.length) return "";
-  const fatte = l.filter((x) => x.fatta).length;
-  return `<div class="ab-oggi">${l.map((a) => { const s = serieAbitudine(ab, a); return `<button type="button" class="ab-pill ${a.fatta ? "on" : ""}" data-ab="${a.id}" style="--c:${a.col || COLORI_AB[0]}" aria-pressed="${a.fatta}">
-      <span class="ab-check">${a.fatta ? svg("spunta") : ""}</span><span class="ab-nome">${esc(a.nome)}</span>${s.n > 1 ? `<span class="ab-serie">${svg("fiamma")}${s.n}</span>` : ""}</button>`; }).join("")}</div>
-    <div class="ab-barra" role="img" aria-label="${fatte} di ${l.length} fatte"><i style="width:${Math.round((fatte / l.length) * 100)}%"></i></div>`;
-}
-/* in Home: le abitudini di oggi (e il timer di studio se è acceso) */
+/* in Home: il timer di studio se è acceso */
 async function disegnaVitaHome(el) {
   if (!el) return;
-  const ab = await Rac.get("abitudini"), corso = studioInCorso();
-  const l = abitudiniDiOggi(ab);
-  el.innerHTML = `${corso ? `<a class="studio-pill" href="#/vita/studio">${svg("timer")}<span>Stai studiando${corso.materia ? ` ${esc(corso.materia)}` : ""}</span><b data-timer-home>${orologio(secondiStudio(corso))}</b></a>` : ""}
-    ${l.length ? `<div class="sezione"><h2>Abitudini di oggi</h2><a href="#/vita/abitudini">Tutte</a></div>${htmlAbitudiniOggi(ab)}` : ""}`;
-  el.onclick = async (e) => {
-    const b = e.target.closest("[data-ab]"); if (!b) return;
-    const { ab: nuovo, ora } = await segnaAbitudine(b.dataset.ab);
-    if (ora && navigator.vibrate) navigator.vibrate(12);
-    const tutte = abitudiniDiOggi(nuovo); if (ora && tutte.every((x) => x.fatta)) toast("Tutte fatte oggi. Grande!");
-    disegnaVitaHome(el);
-  };
-  if (corso) { clearInterval(disegnaVitaHome.t); disegnaVitaHome.t = setInterval(() => { const x = $("[data-timer-home]"); if (!x) return clearInterval(disegnaVitaHome.t); x.textContent = orologio(secondiStudio(studioInCorso() || corso)); }, 1000); }
-}
-async function vistaAbitudini() {
-  const ab = await Rac.get("abitudini"); ab.lista = ab.lista || [];
-  const attive = ab.lista.filter((a) => !a.archiviata), oggi = oggiIso();
-  const giorni = Array.from({ length: 7 }, (_, i) => piuGiorni(oggi, i - 6));
-  app.innerHTML = `${testa("Abitudini", attive.length ? "Un passo al giorno" : "Costruisci le tue routine")}
-    ${attive.length ? `<section class="ab-hero"><div class="hm">Oggi</div>${htmlAbitudiniOggi(ab) || `<p class="muted">Oggi niente in programma.</p>`}</section>
-    <div class="sezione"><h2>Le tue abitudini</h2></div>
-    <div class="lista ab-lista">${attive.map((a) => { const s = serieAbitudine(ab, a); return `<div class="voce ab-voce" data-mod="${a.id}" style="--c:${a.col || COLORI_AB[0]}">
-      <div class="corpo"><div class="tit">${esc(a.nome)}</div><div class="sub">${a.giorni?.length && a.giorni.length < 7 ? a.giorni.slice().sort((x, y) => ((x + 6) % 7) - ((y + 6) % 7)).map((d) => GIORNI[d].slice(0, 3)).join(" ") : "Ogni giorno"}${s.migliore ? ` · record ${s.migliore}` : ""}</div>
-        <div class="ab-sett">${giorni.map((g) => `<button type="button" class="ab-g ${fattaIl(ab, a.id, g) ? "on" : ""} ${abitudineOggi(a, g) ? "" : "off"}" data-ab="${a.id}" data-g="${g}" aria-label="${dataIt(g)}"><small>${GIORNI_C[new Date(g + "T12:00").getDay()]}</small></button>`).join("")}</div></div>
-      <div class="ab-num"><b>${s.n}</b><small>${s.n === 1 ? "giorno" : "giorni"}<br>di fila</small></div></div>`; }).join("")}</div>
-    <p class="small muted" style="margin:10px 4px">Tocca un giorno della settimana per segnarlo o toglierlo. Tocca il nome per modificarla.</p>`
-    : `<div class="vuoto-bello">${svg("fiamma", "ico big")}<h3>Le piccole cose, ogni giorno</h3><p>Bere 2 litri d'acqua, studiare un'ora, leggere 10 pagine, andare a letto presto: segnale qui e guarda crescere la serie di giorni di fila.</p>
-      <div class="ab-esempi">${["Bere 2 litri d'acqua", "Studiare 1 ora", "Leggere 10 pagine", "Palestra", "A letto entro mezzanotte", "10 minuti di stretching"].map((t) => `<button type="button" class="chip" data-es="${esc(t)}">${esc(t)}</button>`).join("")}</div></div>`}`;
-  app.onclick = async (e) => {
-    const es = e.target.closest("[data-es]"); if (es) return modificaAbitudine({ nome: es.dataset.es }, vistaAbitudini);
-    const b = e.target.closest("[data-ab]");
-    if (b) { if (b.classList.contains("off") && !b.classList.contains("on")) return; await segnaAbitudine(b.dataset.ab, b.dataset.g || oggi); return vistaAbitudini(); }
-    const m = e.target.closest("[data-mod]"); if (m) return modificaAbitudine(ab.lista.find((a) => a.id === m.dataset.mod), vistaAbitudini);
-  };
-  fabVita("Nuova abitudine", () => modificaAbitudine({}, vistaAbitudini));
-}
-function modificaAbitudine(a, dopo) {
-  const nuovo = !a.id; let giorni = a.giorni?.length ? [...a.giorni] : [0, 1, 2, 3, 4, 5, 6], col = a.col || COLORI_AB[Math.floor(Math.random() * COLORI_AB.length)];
-  const v = foglio(`<h3>${nuovo ? "Nuova abitudine" : "Abitudine"} ${xBtn}</h3><form id="fab">
-    <label class="campo"><span>Cosa vuoi fare</span><input type="text" name="nome" value="${esc(a.nome || "")}" placeholder="Es. Bere 2 litri d'acqua" required autocomplete="off"></label>
-    <div class="campo"><span>In quali giorni</span><div class="ab-giorni" id="ab-gg">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button type="button" data-d="${d}">${GIORNI[d].slice(0, 3)}</button>`).join("")}</div>
-      <div class="ap-chips" style="margin-top:8px"><button type="button" class="chip" data-tutti="1">Tutti i giorni</button><button type="button" class="chip" data-feriali="1">Lun–Ven</button></div></div>
-    <div class="campo"><span>Colore</span><div class="ab-colori" id="ab-col">${COLORI_AB.map((c) => `<button type="button" data-c="${c}" style="--c:${c}" aria-label="Colore"></button>`).join("")}</div></div>
-    <button class="btn block">Salva</button>
-    ${nuovo ? "" : `<button type="button" class="btn danger block" id="ab-del" style="margin-top:8px">Elimina abitudine</button>`}</form>`);
-  const disegna = () => { $$("#ab-gg [data-d]", v).forEach((b) => b.classList.toggle("on", giorni.includes(+b.dataset.d))); $$("#ab-col [data-c]", v).forEach((b) => b.classList.toggle("on", b.dataset.c === col)); };
-  v.onclick = (e) => {
-    const d = e.target.closest("[data-d]"); if (d) { const n = +d.dataset.d; giorni = giorni.includes(n) ? giorni.filter((x) => x !== n) : [...giorni, n]; }
-    if (e.target.closest("[data-tutti]")) giorni = [0, 1, 2, 3, 4, 5, 6];
-    if (e.target.closest("[data-feriali]")) giorni = [1, 2, 3, 4, 5];
-    const c = e.target.closest("[data-c]"); if (c) col = c.dataset.c;
-    disegna();
-  };
-  disegna();
-  $("#fab", v).onsubmit = async (e) => {
-    e.preventDefault(); const nome = e.target.nome.value.trim(); if (!nome) return;
-    if (!giorni.length) return toast("Scegli almeno un giorno");
-    const ab = await Rac.get("abitudini"); ab.lista = ab.lista || [];
-    const x = { ...a, nome, giorni: giorni.length === 7 ? [] : giorni.sort(), col };
-    if (nuovo) { x.id = nuovoId(); x.creata = oggiIso(); ab.lista.push(x); } else ab.lista = ab.lista.map((y) => (y.id === a.id ? x : y));
-    await Rac.set("abitudini", ab); v.chiudi(); toast("Salvata"); dopo && dopo();
-  };
-  $("#ab-del", v) && ($("#ab-del", v).onclick = async () => {
-    if (!(await conferma(`Eliminare “${a.nome}”?`, "Elimina", "Si cancella anche lo storico dei giorni fatti."))) return;
-    const ab = await Rac.get("abitudini"); ab.lista = (ab.lista || []).filter((y) => y.id !== a.id);
-    for (const g of Object.keys(ab.fatti || {})) { ab.fatti[g] = ab.fatti[g].filter((id) => id !== a.id); if (!ab.fatti[g].length) delete ab.fatti[g]; }
-    await Rac.set("abitudini", ab); v.chiudi(); toast("Eliminata"); dopo && dopo();
-  });
+  const corso = studioInCorso();
+  el.innerHTML = corso ? `<a class="studio-pill" href="#/vita/studio">${svg("timer")}<span>Stai studiando${corso.materia ? ` ${esc(corso.materia)}` : ""}</span><b data-timer-home>${orologio(secondiStudio(corso))}</b></a>` : "";
+  if (corso) { clearInterval(disegnaVitaHome.t); disegnaVitaHome.t = setInterval(() => { const x = $("[data-timer-home]"); const c = studioInCorso(); if (!x || !c) return clearInterval(disegnaVitaHome.t); x.textContent = orologio(secondiStudio(c)); }, 1000); }
 }
 
 /* ================================================================== STUDIO */
@@ -345,7 +235,7 @@ async function vistaSpese(ymScelto) {
   app.onclick = (e) => {
     const a = e.target.closest("[data-abb]"); if (a) return modificaAbbonamento(abb.find((x) => x.id === a.dataset.abb), () => vistaSpese(ym));
     const r = e.target.closest("[data-sp]"); if (!r) return;
-    const x = l.find((y) => y.id === r.dataset.sp); if (x.auto) { location.hash = "#/vita/auto/" + x.auto; return; }
+    const x = l.find((y) => y.id === r.dataset.sp); if (x.auto) { const ve = (au.veicoli || []).find((y) => y.id === x.auto); location.hash = ve?.cartella ? "#/c/" + ve.cartella : "#/cartelle"; return; }
     modificaSpesa(x, () => vistaSpese(ym));
   };
 }
@@ -392,8 +282,10 @@ function modificaAbbonamento(a, dopo) {
   });
 }
 
-/* ================================================================== AUTO */
+/* ================================================================== MEZZI (dentro la cartella di ogni mezzo) */
 const SCAD_AUTO = [["revisione", "Revisione"], ["bollo", "Bollo"], ["assicurazione", "Assicurazione"]];
+const SOTTO_MEZZO = [["Bollo", "🧾"], ["Assicurazione", "🛡️"], ["Revisione", "🔧"], ["Libretto", "📘"], ["Manutenzione", "🛠️"]];
+const TIPI_MEZZO = [["auto", "Auto", "🚙"], ["moto", "Moto", "🏍️"], ["motorino", "Motorino", "🛵"], ["bici", "Bici", "🚲"], ["altro", "Altro", "🚐"]];
 function prossimeScadenzeAuto(au) {
   const out = [];
   for (const ve of au.veicoli || []) {
@@ -409,92 +301,108 @@ function statoTagliando(ve) {
   return { kmMancano, data };
 }
 function consumi(ve) {
-  // km/l tra un pieno e l'altro
   const r = (ve.rifornimenti || []).filter((x) => x.km).sort((a, b) => a.km - b.km);
   const tratti = []; let ult = null, litri = 0;
   for (const x of r) { if (ult) litri += x.litri || 0; if (x.pieno) { if (ult && litri) tratti.push({ km: x.km - ult.km, litri, kml: (x.km - ult.km) / litri }); ult = x; litri = 0; } }
   const tutti = ve.rifornimenti || [], anno = String(new Date().getFullYear());
-  const eurL = tutti.filter((x) => x.euro && x.litri).map((x) => x.euro / x.litri);
+  const eurL = tutti.filter((x) => x.euro && x.litri).sort((a, b) => a.data.localeCompare(b.data)).map((x) => x.euro / x.litri);
   return { kml: tratti.length ? tratti.reduce((t, x) => t + x.km, 0) / tratti.reduce((t, x) => t + x.litri, 0) : null, ultimo: tratti[tratti.length - 1]?.kml ?? null,
     prezzo: eurL.length ? eurL[eurL.length - 1] : null, anno: tutti.filter((x) => x.data.startsWith(anno)).reduce((t, x) => t + (x.euro || 0), 0) };
 }
-async function vistaAuto() {
-  const au = await Rac.get("auto"); const l = au.veicoli || [];
-  if (l.length === 1 && !sessionStorage.getItem("auto-lista")) { location.replace("#/vita/auto/" + l[0].id); return; }
-  app.innerHTML = `${testa("Auto", l.length ? "I tuoi veicoli" : "Scadenze, tagliando e consumi")}
-    ${l.length ? `<div class="lista">${l.map((ve) => { const s = prossimeScadenzeAuto({ veicoli: [ve] })[0]; return `<a class="voce" href="#/vita/auto/${ve.id}"><div class="thumb ic">${svg("auto")}</div><div class="corpo"><div class="tit">${esc(ve.nome)}</div><div class="sub">${[ve.targa ? esc(ve.targa) : "", ve.km != null ? `${kmIt(ve.km)} km` : "", s ? `${s.nome.split(" ")[0]} ${tra(giorniA(s.data))}` : ""].filter(Boolean).join(" · ")}</div></div><div class="dx">›</div></a>`; }).join("")}</div>`
-      : `<div class="vuoto-bello">${svg("auto", "ico big")}<h3>La tua auto, sotto controllo</h3><p>Revisione, bollo e assicurazione con l'avviso nel Calendario, il tagliando calcolato sui km, i rifornimenti con consumi e spesa dell'anno.</p><button type="button" class="btn" id="au-primo">Aggiungi la tua auto</button></div>`}`;
-  $("#au-primo") && ($("#au-primo").onclick = () => modificaVeicolo({}));
-  fabVita("Aggiungi un veicolo", () => modificaVeicolo({}));
-}
-function modificaVeicolo(ve) {
-  const nuovo = !ve.id;
-  const v = foglio(`<h3>${nuovo ? "Nuovo veicolo" : esc(ve.nome)} ${xBtn}</h3><form id="fve">
-    <label class="campo"><span>Nome</span><input type="text" name="nome" value="${esc(ve.nome || "")}" placeholder="Es. Panda" required autocomplete="off"></label>
-    <div class="riga"><label class="campo"><span>Targa</span><input type="text" name="targa" value="${esc(ve.targa || "")}" placeholder="AB123CD" autocapitalize="characters" autocomplete="off"></label>
-      <label class="campo"><span>Km attuali</span><input type="text" name="km" inputmode="numeric" value="${ve.km != null ? ve.km : ""}" placeholder="85000"></label></div>
-    <button class="btn block">Salva</button>${nuovo ? "" : `<button type="button" class="btn danger block" id="ve-del" style="margin-top:8px">Elimina veicolo</button>`}</form>`);
-  $("#fve", v).onsubmit = async (e) => {
-    e.preventDefault(); const f = e.target; if (!f.nome.value.trim()) return;
-    const au = await Rac.get("auto"); au.veicoli = au.veicoli || [];
-    const x = { scadenze: {}, rifornimenti: [], ...ve, id: ve.id || nuovoId(), nome: f.nome.value.trim(), targa: f.targa.value.trim().toUpperCase(), km: numIt(f.km.value) };
-    au.veicoli = nuovo ? [...au.veicoli, x] : au.veicoli.map((y) => (y.id === ve.id ? x : y));
-    await Rac.set("auto", au); v.chiudi(); location.hash = "#/vita/auto/" + x.id; if (!nuovo) vistaVeicolo(x.id);
-  };
-  $("#ve-del", v) && ($("#ve-del", v).onclick = async () => {
-    if (!(await conferma(`Eliminare ${ve.nome}?`, "Elimina", "Si cancellano anche rifornimenti e scadenze (e i loro appuntamenti)."))) return;
-    for (const [k] of SCAD_AUTO) if (ve.scadenze?.[k]) await collegaCalendario(ve.scadenze[k], null);
-    if (ve.tagliando) await collegaCalendario(ve.tagliando, null);
-    const au = await Rac.get("auto"); au.veicoli = (au.veicoli || []).filter((y) => y.id !== ve.id); await Rac.set("auto", au); v.chiudi(); sessionStorage.setItem("auto-lista", "1"); location.hash = "#/vita/auto";
-  });
+/* i dati del mezzo legati alla sua cartella (se manca, lo preparo; un mezzo creato prima senza cartella viene agganciato) */
+async function veicoloDi(c) {
+  const au = await Rac.get("auto"); au.veicoli = au.veicoli || [];
+  let ve = au.veicoli.find((x) => x.cartella === c.id);
+  if (!ve) {
+    const libero = au.veicoli.filter((x) => !x.cartella);
+    ve = libero.find((x) => x.nome.toLowerCase() === c.nome.toLowerCase()) || (libero.length === 1 ? libero[0] : null);
+    if (ve) ve.cartella = c.id;
+    else { ve = { id: "c" + c.id, cartella: c.id, nome: c.nome, km: null, scadenze: {}, rifornimenti: [] }; au.veicoli.push(ve); }
+    await Rac.set("auto", au);
+  }
+  ve.nome = c.nome; ve.scadenze = ve.scadenze || {}; ve.rifornimenti = ve.rifornimenti || [];
+  return ve;
 }
 async function salvaVeicolo(ve) { const au = await Rac.get("auto"); au.veicoli = (au.veicoli || []).map((y) => (y.id === ve.id ? ve : y)); await Rac.set("auto", au); }
-async function vistaVeicolo(id) {
-  const au = await Rac.get("auto"), ve = (au.veicoli || []).find((x) => x.id === id);
-  if (!ve) { location.hash = "#/vita/auto"; return; }
-  ve.scadenze = ve.scadenze || {}; ve.rifornimenti = ve.rifornimenti || [];
-  const t = statoTagliando(ve), c = consumi(ve);
-  const riga = (k, n) => { const s = ve.scadenze[k]; const st = statoData(s?.data); return `<button type="button" class="voce sc-auto ${st}" data-sc="${k}"><div class="corpo"><div class="tit">${n}</div><div class="sub">${s?.data ? `${dataIt(s.data)} · ${tra(giorniA(s.data))}` : "Tocca per mettere la data"}</div></div>${s?.data ? `<span class="pill-st ${st}">${st === "scaduta" ? "Scaduta" : st === "urgente" ? "Urgente" : st === "vicina" ? "Tra poco" : "OK"}</span>` : `<div class="dx">›</div>`}</button>`; };
-  app.innerHTML = `${testa(esc(ve.nome), [ve.targa, ve.km != null ? `${kmIt(ve.km)} km` : ""].filter(Boolean).join(" · ") || "Il tuo veicolo", "#/vita/auto")}
-    <section class="hero auto-hero"><div class="ah-km"><small>Contachilometri</small><b>${ve.km != null ? kmIt(ve.km) : "—"}</b><span>km</span></div>
-      <div class="ah-tasti"><button type="button" class="btn sec" id="ve-km">Aggiorna km</button><button type="button" class="btn" id="ve-rif">${svg("piu")} Rifornimento</button></div></section>
-    <div class="sezione"><h2>Scadenze</h2><button type="button" class="link-btn" id="ve-mod">Modifica auto</button></div>
-    <div class="lista">${SCAD_AUTO.map(([k, n]) => riga(k, n)).join("")}
-      <button type="button" class="voce sc-auto ${t?.data ? statoData(t.data) : t?.kmMancano != null && t.kmMancano < 1000 ? "urgente" : ""}" data-tagl="1"><div class="corpo"><div class="tit">Tagliando</div><div class="sub">${t ? [t.kmMancano != null ? (t.kmMancano < 0 ? `superato di ${kmIt(-t.kmMancano)} km` : `tra ${kmIt(t.kmMancano)} km`) : "", t.data ? `entro ${dataIt(t.data)}` : ""].filter(Boolean).join(" · ") || "Imposta ogni quanti km o mesi" : "Imposta ogni quanti km o mesi"}</div></div><div class="dx">›</div></button></div>
-    <div class="sezione"><h2>Consumi e spese</h2></div>
-    <div class="auto-numeri"><div><small>Media</small><b>${c.kml ? dec(c.kml, 1) : "—"}</b><span>km/l</span></div><div><small>Ultimo pieno</small><b>${c.ultimo ? dec(c.ultimo, 1) : "—"}</b><span>km/l</span></div><div><small>Prezzo</small><b>${c.prezzo ? dec(c.prezzo, 3) : "—"}</b><span>€/l</span></div><div><small>Nel ${new Date().getFullYear()}</small><b>${euro(c.anno)}</b><span>carburante</span></div></div>
-    <p class="small muted" style="margin:6px 4px 12px">Per i consumi segna il <b>pieno</b> e i km a ogni rifornimento. I rifornimenti finiscono anche nelle Spese.</p>
-    ${ve.rifornimenti.length ? `<div class="lista">${ve.rifornimenti.slice().sort((a, b) => b.data.localeCompare(a.data) || (b.km || 0) - (a.km || 0)).slice(0, 15).map((r) => `<div class="voce" data-rif="${r.id}"><div class="corpo"><div class="tit">${r.euro ? euro(r.euro) : "Rifornimento"}${r.litri ? ` · ${dec(r.litri, 1)} l` : ""}${r.pieno ? ` <span class="tag">pieno</span>` : ""}</div><div class="sub">${dataIt(r.data)}${r.km ? ` · ${kmIt(r.km)} km` : ""}</div></div><div class="dx">›</div></div>`).join("")}</div>` : ""}
-    <div class="ap-chips" style="margin:16px 0"><a class="chip" href="#/raccolta/assicura">Documenti assicurazione</a><a class="chip" href="#/raccolta/bollo">Bolli</a><a class="chip" href="#/raccolta/revision">Revisioni</a>${(au.veicoli || []).length > 1 ? `<a class="chip" href="#/vita/auto" onclick="sessionStorage.setItem('auto-lista','1')">Altri veicoli</a>` : `<button type="button" class="chip" id="ve-altro">＋ Altro veicolo</button>`}</div>`;
-  $("#ve-mod").onclick = () => modificaVeicolo(ve);
-  $("#ve-altro") && ($("#ve-altro").onclick = () => modificaVeicolo({}));
-  $("#ve-km").onclick = async () => { const n = await chiedi("Km attuali", ve.km != null ? String(ve.km) : "", { tipo: "number" }); if (n === null) return; ve.km = numIt(n); await salvaVeicolo(ve); vistaVeicolo(id); };
-  $("#ve-rif").onclick = () => modificaRifornimento(ve, {});
-  app.onclick = (e) => {
-    const s = e.target.closest("[data-sc]"); if (s) return modificaScadenzaAuto(ve, s.dataset.sc);
-    if (e.target.closest("[data-tagl]")) return modificaTagliando(ve);
-    const r = e.target.closest("[data-rif]"); if (r) return modificaRifornimento(ve, ve.rifornimenti.find((x) => x.id === r.dataset.rif));
+/* nella cartella "Mezzi di trasporto": il pulsante per aggiungerne uno (con le sue sottocartelle) e un riepilogo per mezzo */
+async function htmlMezzi(figli) {
+  const au = await Rac.get("auto");
+  return `<button class="btn block" id="nuovo-mezzo" style="margin-bottom:14px">${svg("auto")} Aggiungi un mezzo</button>
+    <div class="lista">${figli.map((f) => { const ve = (au.veicoli || []).find((x) => x.cartella === f.id), s = ve ? prossimeScadenzeAuto({ veicoli: [ve] })[0] : null, st = s ? statoData(s.data) : "";
+      return `<a class="voce mezzo-voce" href="#/c/${f.id}"><div class="thumb ic mezzo-ico">${esc(f.icona || "🚗")}</div><div class="corpo"><div class="tit">${esc(f.nome)}</div><div class="sub">${[ve?.targa ? esc(ve.targa) : "", ve?.km != null ? `${kmIt(ve.km)} km` : "", s ? `${s.nome.split(" ")[0]} ${tra(giorniA(s.data))}` : "Tocca per scadenze e km"].filter(Boolean).join(" · ")}</div></div>${st && st !== "ok" ? `<span class="pill-st ${st}">${st === "scaduta" ? "Scaduta" : st === "urgente" ? "Urgente" : "Tra poco"}</span>` : `<div class="dx">›</div>`}</a>`; }).join("")}</div>`;
+}
+function nuovoMezzo(padre) {
+  let tipo = "auto";
+  const v = foglio(`<h3>Nuovo mezzo ${xBtn}</h3><form id="fmz">
+    <div class="tipi-mezzo" id="mz-tipo">${TIPI_MEZZO.map(([k, n, ic]) => `<button type="button" data-t="${k}"><span>${ic}</span>${n}</button>`).join("")}</div>
+    <label class="campo"><span>Nome</span><input type="text" name="nome" required placeholder="Es. Panda, Liberty 125" autocomplete="off"></label>
+    <div class="riga"><label class="campo"><span>Targa</span><input type="text" name="targa" placeholder="AB123CD" autocapitalize="characters" autocomplete="off"></label><label class="campo"><span>Km attuali</span><input type="text" name="km" inputmode="numeric" placeholder="Facoltativo"></label></div>
+    <p class="small muted" style="margin:-4px 4px 12px">Creo la cartella con dentro Bollo, Assicurazione, Revisione, Libretto e Manutenzione, e la scheda con scadenze, tagliando e rifornimenti.</p>
+    <button class="btn block">Crea</button></form>`);
+  const disegna = () => $$("#mz-tipo [data-t]", v).forEach((b) => b.classList.toggle("on", b.dataset.t === tipo));
+  $("#mz-tipo", v).onclick = (e) => { const b = e.target.closest("[data-t]"); if (b) { tipo = b.dataset.t; disegna(); } };
+  disegna();
+  $("#fmz", v).onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target, nome = f.nome.value.trim(); if (!nome) return;
+    const ic = TIPI_MEZZO.find((x) => x[0] === tipo)[2];
+    const r = await api("/api/cartelle", { method: "POST", json: { nome, padre, icona: ic } });
+    if (tipo !== "bici") for (const [n, i] of SOTTO_MEZZO) await api("/api/cartelle", { method: "POST", json: { nome: n, padre: r.id, icona: i } });
+    const au = await Rac.get("auto"); au.veicoli = au.veicoli || [];
+    au.veicoli.push({ id: "c" + r.id, cartella: r.id, nome, tipo, targa: f.targa.value.trim().toUpperCase(), km: numIt(f.km.value), scadenze: {}, rifornimenti: [] });
+    await Rac.set("auto", au); await caricaCartelle(); v.chiudi(); toast("Mezzo aggiunto"); location.hash = "#/c/" + r.id;
   };
 }
-function modificaScadenzaAuto(ve, k) {
+/* la scheda del mezzo, in cima alla sua cartella */
+async function disegnaVeicolo(el, c, ricarica) {
+  const ve = await veicoloDi(c), t = statoTagliando(ve), cn = consumi(ve), bici = ve.tipo === "bici";
+  const riga = (k, n) => { const s = ve.scadenze[k]; const st = statoData(s?.data); return `<button type="button" class="voce sc-auto ${st}" data-sc="${k}"><div class="corpo"><div class="tit">${n}</div><div class="sub">${s?.data ? `${dataIt(s.data)} · ${tra(giorniA(s.data))}` : "Tocca per mettere la data"}</div></div>${s?.data ? `<span class="pill-st ${st}">${st === "scaduta" ? "Scaduta" : st === "urgente" ? "Urgente" : st === "vicina" ? "Tra poco" : "OK"}</span>` : `<div class="dx">›</div>`}</button>`; };
+  el.innerHTML = `<section class="hero auto-hero"><div class="ah-km"><small>${ve.targa ? esc(ve.targa) : "Contachilometri"}</small><b>${ve.km != null ? kmIt(ve.km) : "—"}</b><span>km</span></div>
+      <div class="ah-tasti"><button type="button" class="btn sec" id="ve-km">Km e targa</button>${bici ? "" : `<button type="button" class="btn" id="ve-rif">${svg("piu")} Rifornimento</button>`}</div></section>
+    ${bici ? "" : `<div class="sezione"><h2>Scadenze</h2></div>
+    <div class="lista">${SCAD_AUTO.map(([k, n]) => riga(k, n)).join("")}
+      <button type="button" class="voce sc-auto ${t?.data ? statoData(t.data) : t?.kmMancano != null && t.kmMancano < 1000 ? "urgente" : ""}" data-tagl="1"><div class="corpo"><div class="tit">Tagliando</div><div class="sub">${t ? [t.kmMancano != null ? (t.kmMancano < 0 ? `superato di ${kmIt(-t.kmMancano)} km` : `tra ${kmIt(t.kmMancano)} km`) : "", t.data ? `entro ${dataIt(t.data)}` : ""].filter(Boolean).join(" · ") || "Imposta ogni quanti km o mesi" : "Imposta ogni quanti km o mesi"}</div></div><div class="dx">›</div></button></div>
+    ${ve.rifornimenti.length ? `<div class="sezione"><h2>Consumi</h2><button type="button" class="link-btn" id="ve-rif-tutti">Rifornimenti (${ve.rifornimenti.length})</button></div>
+    <div class="auto-numeri"><div><small>Media</small><b>${cn.kml ? dec(cn.kml, 1) : "—"}</b><span>km/l</span></div><div><small>Ultimo pieno</small><b>${cn.ultimo ? dec(cn.ultimo, 1) : "—"}</b><span>km/l</span></div><div><small>Prezzo</small><b>${cn.prezzo ? dec(cn.prezzo, 3) : "—"}</b><span>€/l</span></div><div><small>Nel ${new Date().getFullYear()}</small><b>${euro(cn.anno)}</b><span>carburante</span></div></div>` : ""}`}
+    <div class="sezione"><h2>Cartelle e documenti</h2></div>`;
+  const ric = () => ricarica();
+  $("#ve-km", el).onclick = () => modificaKmTarga(ve, ric);
+  $("#ve-rif", el) && ($("#ve-rif", el).onclick = () => modificaRifornimento(ve, {}, ric));
+  $("#ve-rif-tutti", el) && ($("#ve-rif-tutti", el).onclick = () => elencoRifornimenti(ve, ric));
+  el.onclick = (e) => {
+    const s = e.target.closest("[data-sc]"); if (s) return modificaScadenzaAuto(ve, s.dataset.sc, ric);
+    if (e.target.closest("[data-tagl]")) return modificaTagliando(ve, ric);
+  };
+}
+function modificaKmTarga(ve, dopo) {
+  const v = foglio(`<h3>${esc(ve.nome)} ${xBtn}</h3><form id="fkt">
+    <div class="riga"><label class="campo"><span>Km attuali</span><input type="text" name="km" inputmode="numeric" value="${ve.km ?? ""}"></label><label class="campo"><span>Targa</span><input type="text" name="targa" value="${esc(ve.targa || "")}" autocapitalize="characters" autocomplete="off"></label></div>
+    <button class="btn block">Salva</button></form>`);
+  $("#fkt", v).onsubmit = async (e) => { e.preventDefault(); ve.km = numIt(e.target.km.value); ve.targa = e.target.targa.value.trim().toUpperCase(); await salvaVeicolo(ve); v.chiudi(); dopo(); };
+}
+function elencoRifornimenti(ve, dopo) {
+  const v = foglio(`<h3>Rifornimenti · ${esc(ve.nome)} ${xBtn}</h3>
+    <div class="lista">${ve.rifornimenti.slice().sort((a, b) => b.data.localeCompare(a.data) || (b.km || 0) - (a.km || 0)).map((r) => `<div class="voce" data-rif="${r.id}"><div class="corpo"><div class="tit">${r.euro ? euro(r.euro) : "Rifornimento"}${r.litri ? ` · ${dec(r.litri, 1)} l` : ""}${r.pieno ? ` <span class="tag">pieno</span>` : ""}</div><div class="sub">${dataIt(r.data)}${r.km ? ` · ${kmIt(r.km)} km` : ""}</div></div><div class="dx">›</div></div>`).join("")}</div>`);
+  v.onclick = (e) => { const r = e.target.closest("[data-rif]"); if (r) { v.chiudi(); modificaRifornimento(ve, ve.rifornimenti.find((x) => x.id === r.dataset.rif), dopo); } };
+}
+function modificaScadenzaAuto(ve, k, dopo) {
   const n = SCAD_AUTO.find((x) => x[0] === k)[1], s = ve.scadenze[k] || {};
   const v = foglio(`<h3>${n} · ${esc(ve.nome)} ${xBtn}</h3><form id="fsa">
     <label class="campo"><span>Scade il</span><input type="date" name="data" value="${esc(s.data || "")}"></label>
     <div class="ap-chips" id="sa-rapidi">${s.data ? `<button type="button" class="chip" data-rinn="${k === "revisione" ? 24 : 12}">Fatta: rinnova di ${k === "revisione" ? "2 anni" : "1 anno"}</button>` : ""}</div>
     ${avvisiChips(s.avviso)}
-    <p class="small muted">La metto nel Calendario${calAutomatico() ? " e ti apro l'evento per l'iPhone" : ""}.</p>
+    <p class="small muted">La metto nel Calendario${calAutomatico() ? " e ti apro l'evento per l'iPhone" : ""}. Le ricevute vanno nella cartella ${esc(n)}.</p>
     <button class="btn block">Salva</button>${s.data ? `<button type="button" class="btn danger block" id="sa-del" style="margin-top:8px">Togli la data</button>` : ""}</form>`);
   const avv = leggiAvvisi(v), f = $("#fsa", v);
   $("#sa-rapidi", v).onclick = (e) => { const b = e.target.closest("[data-rinn]"); if (b) f.data.value = piuMesi(s.data, +b.dataset.rinn); };
   const salva = async (data) => {
     const x = { ...s, data: data || null, avviso: avv() };
     const ev = await collegaCalendario(x, data ? { titolo: `${n} ${ve.nome}${ve.targa ? ` (${ve.targa})` : ""}`, inizio: data, categoria: "veicoli", icona: "🚗", avviso: x.avviso } : null);
-    ve.scadenze[k] = x; await salvaVeicolo(ve); v.chiudi(); toast("Salvato"); versoIphone([ev]); vistaVeicolo(ve.id);
+    ve.scadenze[k] = x; await salvaVeicolo(ve); v.chiudi(); toast("Salvato"); versoIphone([ev]); dopo();
   };
   f.onsubmit = (e) => { e.preventDefault(); salva(f.data.value); };
   $("#sa-del", v) && ($("#sa-del", v).onclick = () => salva(null));
 }
-function modificaTagliando(ve) {
+function modificaTagliando(ve, dopo) {
   const t = ve.tagliando || {};
   const v = foglio(`<h3>Tagliando · ${esc(ve.nome)} ${xBtn}</h3><form id="fta">
     <div class="riga"><label class="campo"><span>Ogni quanti km</span><input type="text" name="ogniKm" inputmode="numeric" value="${t.ogniKm || ""}" placeholder="15000"></label><label class="campo"><span>O ogni quanti mesi</span><input type="number" name="ogniMesi" inputmode="numeric" value="${t.ogniMesi || ""}" placeholder="12"></label></div>
@@ -509,10 +417,10 @@ function modificaTagliando(ve) {
     const x = { ...t, ogniKm: numIt(f.ogniKm.value), ogniMesi: +f.ogniMesi.value || null, ultimoKm: numIt(f.ultimoKm.value), ultimaData: f.ultimaData.value || null, avviso: avv() };
     ve.tagliando = x; const st = statoTagliando(ve);
     const ev = await collegaCalendario(x, st?.data ? { titolo: `Tagliando ${ve.nome}`, inizio: st.data, categoria: "veicoli", icona: "🔧", avviso: x.avviso } : null);
-    await salvaVeicolo(ve); v.chiudi(); toast("Salvato"); versoIphone([ev]); vistaVeicolo(ve.id);
+    await salvaVeicolo(ve); v.chiudi(); toast("Salvato"); versoIphone([ev]); dopo();
   };
 }
-function modificaRifornimento(ve, r) {
+function modificaRifornimento(ve, r, dopo) {
   const nuovo = !r.id;
   const v = foglio(`<h3>${nuovo ? "Rifornimento" : "Modifica rifornimento"} ${xBtn}</h3><form id="frf">
     <div class="riga"><label class="campo"><span>Euro</span><input type="text" name="euro" inputmode="decimal" value="${r.euro != null ? String(r.euro).replace(".", ",") : ""}" placeholder="60,00"></label><label class="campo"><span>Litri</span><input type="text" name="litri" inputmode="decimal" value="${r.litri != null ? String(r.litri).replace(".", ",") : ""}" placeholder="35,2"></label></div>
@@ -525,9 +433,9 @@ function modificaRifornimento(ve, r) {
     const x = { id: r.id || nuovoId(), data: f.data.value || oggiIso(), euro: eu ? Math.round(eu * 100) / 100 : null, litri: li, km, pieno: f.pieno.checked };
     ve.rifornimenti = nuovo ? [...ve.rifornimenti, x] : ve.rifornimenti.map((y) => (y.id === r.id ? x : y));
     if (km && (ve.km == null || km > ve.km)) ve.km = km;
-    await salvaVeicolo(ve); v.chiudi(); toast("Rifornimento salvato"); vistaVeicolo(ve.id);
+    await salvaVeicolo(ve); v.chiudi(); toast("Rifornimento salvato"); dopo();
   };
-  $("#rf-del", v) && ($("#rf-del", v).onclick = async () => { ve.rifornimenti = ve.rifornimenti.filter((y) => y.id !== r.id); await salvaVeicolo(ve); v.chiudi(); vistaVeicolo(ve.id); });
+  $("#rf-del", v) && ($("#rf-del", v).onclick = async () => { ve.rifornimenti = ve.rifornimenti.filter((y) => y.id !== r.id); await salvaVeicolo(ve); v.chiudi(); dopo(); });
 }
 
 /* ================================================================== PRESTITI */
@@ -581,43 +489,35 @@ function modificaPrestito(x, dopo) {
   $("#pr-del", v) && ($("#pr-del", v).onclick = async () => { await collegaCalendario(x, null); const p = await Rac.get("prestiti"); p.voci = (p.voci || []).filter((z) => z.id !== x.id); await Rac.set("prestiti", p); v.chiudi(); dopo(); });
 }
 
-/* ================================================================== SALUTE */
+/* ================================================================== SALUTE (in cima alla cartella "Salute") */
 const farmacoAttivo = (f) => (!f.dal || f.dal <= oggiIso()) && (!f.al || f.al >= oggiIso());
-async function vistaSalute() {
-  const [sa, appTutti] = await Promise.all([Rac.get("salute"), api("/api/appuntamenti?tutti=true")]);
+async function disegnaSalute(el, ricarica) {
+  const sa = await Rac.get("salute");
   const oggi = oggiIso(), farmaci = sa.farmaci || [], attivi = farmaci.filter(farmacoAttivo), presi = sa.presi?.[oggi] || [];
-  const visite = appTutti.filter((a) => gruppoDi(a.categoria) === "salute");
-  const future = visite.filter((a) => a.inizio.slice(0, 10) >= oggi).sort((a, b) => a.inizio.localeCompare(b.inizio));
-  const passate = visite.filter((a) => a.inizio.slice(0, 10) < oggi).sort((a, b) => b.inizio.localeCompare(a.inizio)).slice(0, 5);
   const info = sa.info || {}, vaccini = (sa.vaccini || []).slice().sort((a, b) => (b.data || "").localeCompare(a.data || ""));
   const dosiOggi = attivi.flatMap((f) => (f.orari?.length ? f.orari : [""]).map((o) => ({ f, o, k: `${f.id}@${o}` }))).sort((a, b) => (a.o || "99").localeCompare(b.o || "99"));
-  app.innerHTML = `${testa("Salute", "Farmaci, visite, vaccini e dati utili")}
-    ${dosiOggi.length ? `<section class="ab-hero"><div class="hm">Farmaci di oggi</div><div class="ab-oggi">${dosiOggi.map((d) => `<button type="button" class="ab-pill ${presi.includes(d.k) ? "on" : ""}" data-preso="${esc(d.k)}" style="--c:#9c4a4a"><span class="ab-check">${presi.includes(d.k) ? svg("spunta") : ""}</span><span class="ab-nome">${d.o ? `<b>${d.o}</b> ` : ""}${esc(d.f.nome)}${d.f.dose ? ` · ${esc(d.f.dose)}` : ""}</span></button>`).join("")}</div></section>` : ""}
-    <div class="sezione"><h2>Farmaci</h2><button type="button" class="link-btn" id="sa-farmaco">＋ Aggiungi</button></div>
-    ${farmaci.length ? `<div class="lista">${farmaci.map((f) => `<div class="voce ${farmacoAttivo(f) ? "" : "spento"}" data-farm="${f.id}"><div class="thumb ic">${svg("pillola")}</div><div class="corpo"><div class="tit">${esc(f.nome)}${f.dose ? ` · ${esc(f.dose)}` : ""}</div><div class="sub">${[f.orari?.length ? f.orari.join(", ") : "", f.al ? `fino al ${dataIt(f.al)}` : "senza fine", farmacoAttivo(f) ? "" : "finito"].filter(Boolean).join(" · ")}</div></div><div class="dx">›</div></div>`).join("")}</div>`
-      : `<p class="small muted" style="margin:0 4px 14px">Aggiungi un farmaco con gli orari: ogni giorno lo spunti qui, e con un tocco metti il promemoria che suona sull'iPhone.</p>`}
-    <div class="sezione"><h2>Visite</h2><button type="button" class="link-btn" id="sa-visita">＋ Prenota</button></div>
-    ${future.length + passate.length ? `<div class="lista">${[...future, ...passate].map((a) => `<div class="voce ${a.inizio.slice(0, 10) < oggi ? "spento" : ""}" data-app="${a.id}"><div class="thumb ic">${svg("cuore")}</div><div class="corpo"><div class="tit">${esc(a.titolo)}</div><div class="sub">${dataIt(a.inizio)}${a.tutto_il_giorno ? "" : ` · ${a.inizio.slice(11, 16)}`}${a.luogo ? ` · ${esc(a.luogo)}` : ""}</div></div><div class="dx">›</div></div>`).join("")}</div>`
-      : `<p class="small muted" style="margin:0 4px 14px">Le visite sono gli appuntamenti di tipo “Visite” del Calendario.</p>`}
-    <div class="ap-chips" style="margin:6px 0 4px"><a class="chip" href="#/raccolta/salute">Referti e documenti di salute</a></div>
-    <div class="sezione"><h2>Vaccini</h2><button type="button" class="link-btn" id="sa-vaccino">＋ Aggiungi</button></div>
-    ${vaccini.length ? `<div class="lista">${vaccini.map((x) => `<div class="voce" data-vacc="${x.id}"><div class="corpo"><div class="tit">${esc(x.nome)}</div><div class="sub">${x.data ? `fatto ${dataIt(x.data)}` : ""}${x.richiamo ? ` · richiamo ${dataIt(x.richiamo)} (${tra(giorniA(x.richiamo))})` : ""}</div></div><div class="dx">›</div></div>`).join("")}</div>` : `<p class="small muted" style="margin:0 4px 14px">Antitetanica, antinfluenzale…: con la data del richiamo nel Calendario.</p>`}
-    <div class="sezione"><h2>Scheda di emergenza</h2><button type="button" class="link-btn" id="sa-info">Modifica</button></div>
-    <div class="sa-scheda">${[["Gruppo sanguigno", info.gruppo], ["Allergie", info.allergie], ["Malattie o condizioni", info.condizioni], ["Medico di base", [info.medico, info.telMedico].filter(Boolean).join(" · ")], ["In caso di emergenza", [info.contatto, info.telContatto].filter(Boolean).join(" · ")]].map(([k, val]) => `<div><small>${k}</small><b>${val ? esc(val) : "—"}</b></div>`).join("")}</div>`;
-  app.onclick = async (e) => {
+  const finiti = farmaci.filter((f) => !farmacoAttivo(f));
+  const richiami = vaccini.filter((x) => x.richiamo && x.richiamo >= oggi);
+  el.innerHTML = `<div class="salute-box">
+    <div class="sezione" style="margin-top:0"><h2>Farmaci${dosiOggi.length ? " di oggi" : ""}</h2><button type="button" class="link-btn" id="sa-farmaco">＋ Aggiungi</button></div>
+    ${dosiOggi.length ? `<div class="dosi">${dosiOggi.map((d) => `<button type="button" class="dose ${presi.includes(d.k) ? "on" : ""}" data-preso="${esc(d.k)}"><span class="dose-check">${presi.includes(d.k) ? svg("spunta") : ""}</span><span class="dose-ora">${d.o || "—"}</span><span class="dose-nome"><b>${esc(d.f.nome)}</b>${d.f.dose ? `<small>${esc(d.f.dose)}${d.f.note ? ` · ${esc(d.f.note)}` : ""}</small>` : ""}</span><span class="dose-mod" data-farm="${d.f.id}" aria-label="Modifica">›</span></button>`).join("")}</div>`
+      : `<p class="small muted" style="margin:0 4px 12px">Se prendi un farmaco, aggiungilo con gli orari: ogni giorno lo spunti qui e con un tocco metti il promemoria che suona sull'iPhone.</p>`}
+    ${finiti.length ? `<details class="sa-finiti"><summary>Farmaci finiti (${finiti.length})</summary><div class="lista">${finiti.map((f) => `<div class="voce spento" data-farm="${f.id}"><div class="corpo"><div class="tit">${esc(f.nome)}</div><div class="sub">${f.al ? `fino al ${dataIt(f.al)}` : ""}</div></div><div class="dx">›</div></div>`).join("")}</div></details>` : ""}
+    <div class="sa-due">
+      <button type="button" class="sa-card" id="sa-vaccini"><small>Vaccini</small><b>${vaccini.length || "—"}</b><span>${richiami[0] ? `richiamo ${esc(richiami[0].nome)} ${tra(giorniA(richiami[0].richiamo))}` : vaccini.length ? "nessun richiamo in vista" : "segna vaccini e richiami"}</span></button>
+      <button type="button" class="sa-card sa-emerg" id="sa-info"><small>Scheda di emergenza</small><b>${esc(info.gruppo || "—")}</b><span>${info.allergie ? `allergie: ${esc(info.allergie)}` : "gruppo, allergie, medico"}</span></button>
+    </div></div>`;
+  el.onclick = async (e) => {
+    const m = e.target.closest("[data-farm]"); if (m) { e.stopPropagation(); return modificaFarmaco(farmaci.find((x) => x.id === m.dataset.farm), ricarica); }
     const p = e.target.closest("[data-preso]");
     if (p) { const s = await Rac.get("salute"); s.presi = s.presi || {}; const l = new Set(s.presi[oggi] || []); l.has(p.dataset.preso) ? l.delete(p.dataset.preso) : l.add(p.dataset.preso); s.presi[oggi] = [...l];
-      for (const g of Object.keys(s.presi)) if (g < piuGiorni(oggi, -60)) delete s.presi[g]; await Rac.set("salute", s); return vistaSalute(); }
-    const f = e.target.closest("[data-farm]"); if (f) return modificaFarmaco(farmaci.find((x) => x.id === f.dataset.farm));
-    const a = e.target.closest("[data-app]"); if (a) return schedaAppuntamento(visite.find((x) => x.id === +a.dataset.app), vistaSalute);
-    const vc = e.target.closest("[data-vacc]"); if (vc) return modificaVaccino(vaccini.find((x) => x.id === vc.dataset.vacc));
+      for (const g of Object.keys(s.presi)) if (g < piuGiorni(oggi, -60)) delete s.presi[g]; await Rac.set("salute", s); return disegnaSalute(el, ricarica); }
   };
-  $("#sa-farmaco").onclick = () => modificaFarmaco({});
-  $("#sa-visita").onclick = () => schedaAppuntamento({ categoria: "salute", inizio: oggiIso() }, vistaSalute);
-  $("#sa-vaccino").onclick = () => modificaVaccino({});
-  $("#sa-info").onclick = () => modificaSchedaSalute(info);
+  $("#sa-farmaco", el).onclick = () => modificaFarmaco({}, ricarica);
+  $("#sa-vaccini", el).onclick = () => elencoVaccini(vaccini, ricarica);
+  $("#sa-info", el).onclick = () => modificaSchedaSalute(info, ricarica);
 }
-function modificaFarmaco(f) {
+function modificaFarmaco(f, dopo) {
   const nuovo = !f.id;
   const v = foglio(`<h3>${nuovo ? "Nuovo farmaco" : esc(f.nome)} ${xBtn}</h3><form id="ffa">
     <div class="riga"><label class="campo" style="flex:2"><span>Farmaco</span><input type="text" name="nome" value="${esc(f.nome || "")}" required autocomplete="off" placeholder="Es. Tachipirina"></label><label class="campo"><span>Dose</span><input type="text" name="dose" value="${esc(f.dose || "")}" placeholder="1 cp"></label></div>
@@ -630,10 +530,10 @@ function modificaFarmaco(f) {
   const f0 = $("#ffa", v);
   const leggi = () => ({ ...f, id: f.id || nuovoId(), nome: f0.nome.value.trim(), dose: f0.dose.value.trim(), note: f0.note.value.trim(), dal: f0.dal.value || oggiIso(), al: f0.al.value || null,
     orari: f0.orari.value.split(/[,;\s]+/).map((o) => o.replace(".", ":")).map((o) => (/^\d{1,2}$/.test(o) ? o + ":00" : o)).filter((o) => /^\d{1,2}:\d{2}$/.test(o)).map((o) => o.padStart(5, "0")).sort() });
-  const salva = async () => { const x = leggi(); if (!x.nome) { toast("Scrivi il nome"); return null; } const s = await Rac.get("salute"); s.farmaci = s.farmaci || []; s.farmaci = nuovo && !s.farmaci.some((y) => y.id === x.id) ? [...s.farmaci, x] : s.farmaci.map((y) => (y.id === x.id ? x : y)); await Rac.set("salute", s); f = x; return x; };
-  f0.onsubmit = async (e) => { e.preventDefault(); if (await salva()) { v.chiudi(); toast("Salvato"); vistaSalute(); } };
-  $("#fa-iphone", v).onclick = async () => { const x = await salva(); if (!x) return; if (!x.orari.length) return toast("Metti almeno un orario"); v.chiudi(); await vistaSalute(); icsFarmaco(x); };
-  $("#fa-del", v) && ($("#fa-del", v).onclick = async () => { const s = await Rac.get("salute"); s.farmaci = (s.farmaci || []).filter((y) => y.id !== f.id); await Rac.set("salute", s); v.chiudi(); vistaSalute(); });
+  const salva = async () => { const x = leggi(); if (!x.nome) { toast("Scrivi il nome"); return null; } const s = await Rac.get("salute"); s.farmaci = s.farmaci || []; s.farmaci = s.farmaci.some((y) => y.id === x.id) ? s.farmaci.map((y) => (y.id === x.id ? x : y)) : [...s.farmaci, x]; await Rac.set("salute", s); f = x; return x; };
+  f0.onsubmit = async (e) => { e.preventDefault(); if (await salva()) { v.chiudi(); toast("Salvato"); dopo(); } };
+  $("#fa-iphone", v).onclick = async () => { const x = await salva(); if (!x) return; if (!x.orari.length) return toast("Metti almeno un orario"); v.chiudi(); await dopo(); icsFarmaco(x); };
+  $("#fa-del", v) && ($("#fa-del", v).onclick = async () => { const s = await Rac.get("salute"); s.farmaci = (s.farmaci || []).filter((y) => y.id !== f.id); await Rac.set("salute", s); v.chiudi(); dopo(); });
 }
 /* un evento che si ripete ogni giorno a ogni orario, con l'avviso all'ora giusta */
 function icsFarmaco(f) {
@@ -643,14 +543,21 @@ function icsFarmaco(f) {
   for (const o of f.orari) {
     const ini = `${f.dal.replace(/-/g, "")}T${o.replace(":", "")}00`, fineM = (+o.slice(0, 2) * 60 + +o.slice(3)) + 5;
     const fine = `${f.dal.replace(/-/g, "")}T${String(Math.floor(fineM / 60) % 24).padStart(2, "0")}${String(fineM % 60).padStart(2, "0")}00`;
-    r.push("BEGIN:VEVENT", `UID:farmaco-${f.id}-${o.replace(":", "")}@lifeapp`, `DTSTAMP:${stamp}`, `SUMMARY:${e(`💊 ${f.nome}${f.dose ? " · " + f.dose : ""}`)}`, `DTSTART:${ini}`, `DTEND:${fine}`,
+    r.push("BEGIN:VEVENT", `UID:farmaco-${f.id}-${o.replace(":", "")}@lifeapp`, `DTSTAMP:${stamp}`, `SUMMARY:${e(`${f.nome}${f.dose ? " · " + f.dose : ""}`)}`, `DTSTART:${ini}`, `DTEND:${fine}`,
       `RRULE:FREQ=DAILY${f.al ? `;UNTIL=${f.al.replace(/-/g, "")}T235959` : ""}`, ...(f.note ? [`DESCRIPTION:${e(f.note)}`] : []),
       "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${e(f.nome)}`, "TRIGGER:PT0M", "END:VALARM", "END:VEVENT");
   }
   r.push("END:VCALENDAR");
   location.href = URL.createObjectURL(new Blob([r.join("\r\n") + "\r\n"], { type: "text/calendar" }));
 }
-function modificaVaccino(x) {
+function elencoVaccini(vaccini, dopo) {
+  const v = foglio(`<h3>Vaccini ${xBtn}</h3>
+    ${vaccini.length ? `<div class="lista">${vaccini.map((x) => `<div class="voce" data-vacc="${x.id}"><div class="corpo"><div class="tit">${esc(x.nome)}</div><div class="sub">${x.data ? `fatto ${dataIt(x.data)}` : ""}${x.richiamo ? ` · richiamo ${dataIt(x.richiamo)} (${tra(giorniA(x.richiamo))})` : ""}</div></div><div class="dx">›</div></div>`).join("")}</div>` : `<p class="muted">Antitetanica, antinfluenzale…: segna quando l'hai fatto e il richiamo finisce nel Calendario. I certificati vanno nella cartella Vaccini.</p>`}
+    <button type="button" class="btn block" id="va-nuovo" style="margin-top:12px">${svg("piu")} Aggiungi un vaccino</button>`);
+  v.onclick = (e) => { const r = e.target.closest("[data-vacc]"); if (r) { v.chiudi(); modificaVaccino(vaccini.find((x) => x.id === r.dataset.vacc), dopo); } };
+  $("#va-nuovo", v).onclick = () => { v.chiudi(); modificaVaccino({}, dopo); };
+}
+function modificaVaccino(x, dopo) {
   const nuovo = !x.id;
   const v = foglio(`<h3>${nuovo ? "Nuovo vaccino" : esc(x.nome)} ${xBtn}</h3><form id="fva">
     <label class="campo"><span>Vaccino</span><input type="text" name="nome" value="${esc(x.nome || "")}" required placeholder="Es. Antitetanica" autocomplete="off"></label>
@@ -665,11 +572,11 @@ function modificaVaccino(x) {
     const y = { ...x, id: x.id || nuovoId(), nome: f.nome.value.trim(), data: f.data.value || null, richiamo: f.richiamo.value || null, avviso: avv() };
     const ev = await collegaCalendario(y, y.richiamo ? { titolo: `Richiamo ${y.nome}`, inizio: y.richiamo, categoria: "salute", icona: "💉", avviso: y.avviso } : null);
     const s = await Rac.get("salute"); s.vaccini = s.vaccini || []; s.vaccini = nuovo ? [...s.vaccini, y] : s.vaccini.map((z) => (z.id === x.id ? y : z));
-    await Rac.set("salute", s); v.chiudi(); toast("Salvato"); versoIphone([ev]); vistaSalute();
+    await Rac.set("salute", s); v.chiudi(); toast("Salvato"); versoIphone([ev]); dopo();
   };
-  $("#va-del", v) && ($("#va-del", v).onclick = async () => { await collegaCalendario(x, null); const s = await Rac.get("salute"); s.vaccini = (s.vaccini || []).filter((z) => z.id !== x.id); await Rac.set("salute", s); v.chiudi(); vistaSalute(); });
+  $("#va-del", v) && ($("#va-del", v).onclick = async () => { await collegaCalendario(x, null); const s = await Rac.get("salute"); s.vaccini = (s.vaccini || []).filter((z) => z.id !== x.id); await Rac.set("salute", s); v.chiudi(); dopo(); });
 }
-function modificaSchedaSalute(info) {
+function modificaSchedaSalute(info, dopo) {
   const c = (n, k, ph = "", t = "text") => `<label class="campo"><span>${n}</span><input type="${t}" name="${k}" value="${esc(info[k] || "")}" placeholder="${ph}" autocomplete="off"></label>`;
   const v = foglio(`<h3>Scheda di emergenza ${xBtn}</h3><form id="fsi">
     <label class="campo"><span>Gruppo sanguigno</span><select name="gruppo"><option value="">Non so</option>${["0+", "0−", "A+", "A−", "B+", "B−", "AB+", "AB−"].map((g) => `<option ${info.gruppo === g ? "selected" : ""}>${g}</option>`).join("")}</select></label>
@@ -677,25 +584,46 @@ function modificaSchedaSalute(info) {
     <div class="riga">${c("Medico di base", "medico", "Dott.")}${c("Telefono", "telMedico", "", "tel")}</div>
     <div class="riga">${c("Contatto di emergenza", "contatto", "Es. mamma")}${c("Telefono", "telContatto", "", "tel")}</div>
     <button class="btn block">Salva</button></form>`);
-  $("#fsi", v).onsubmit = async (e) => { e.preventDefault(); const s = await Rac.get("salute"); s.info = Object.fromEntries(new FormData(e.target)); await Rac.set("salute", s); v.chiudi(); toast("Salvata"); vistaSalute(); };
+  $("#fsi", v).onsubmit = async (e) => { e.preventDefault(); const s = await Rac.get("salute"); s.info = Object.fromEntries(new FormData(e.target)); await Rac.set("salute", s); v.chiudi(); toast("Salvata"); dopo(); };
 }
 
-/* ================================================================== VIAGGI */
+/* ================================================================== VIAGGI: cartoline */
 const VALIGIA_BASE = ["Carta d'identità / passaporto", "Tessera sanitaria", "Caricabatterie", "Power bank", "Spazzolino e dentifricio", "Deodorante", "Medicine", "Occhiali da sole", "Costume", "Pigiama", "Biancheria", "Calze", "Magliette", "Pantaloni", "Felpa", "Scarpe comode", "Biglietti", "Prenotazione alloggio", "Contanti"];
+/* ogni meta ha i suoi colori, sempre gli stessi: tramonto, mare, montagna, deserto, notte… */
+const TINTE_VG = [["#ff9a5a", "#c2456b", "#3b1f4a"], ["#41b3c8", "#1d6f9b", "#123657"], ["#e6b45a", "#c06a3a", "#5a2a28"], ["#7bc28f", "#2f7a6b", "#173f42"], ["#b39ddb", "#6a5acd", "#2a2560"], ["#f4a259", "#e15a4f", "#7b2e3f"], ["#88c0d0", "#5e81ac", "#2e3440"], ["#e8c07d", "#a3814e", "#3e3326"]];
+const tintaVg = (s) => TINTE_VG[[...String(s || "x").toLowerCase()].reduce((a, c) => a + c.charCodeAt(0), 0) % TINTE_VG.length];
+const statoVg = (x) => (!x.dal ? "sogno" : (x.al || x.dal) < oggiIso() ? "fatto" : x.dal <= oggiIso() ? "ora" : "futuro");
+const dateVg = (x) => (!x.dal ? "Un giorno…" : x.al && x.al !== x.dal ? `${+x.dal.slice(8)} ${MESI[+x.dal.slice(5, 7) - 1]} – ${dataIt(x.al)}` : dataIt(x.dal));
+function cartolina(x, cls = "") {
+  const [a, b, c] = tintaVg(x.dove), st = statoVg(x), g = x.dal ? giorniA(x.dal) : null;
+  const angolo = st === "futuro" ? `<span class="ct-giorni"><b>${g}</b>${g === 1 ? "giorno" : "giorni"}</span>` : st === "ora" ? `<span class="ct-giorni ora"><b>Ora</b>in viaggio</span>` : st === "fatto" ? `<span class="ct-timbro">${x.dal.slice(0, 4)}</span>` : `<span class="ct-giorni sogno">${svg("stella")}</span>`;
+  return `<a class="cartolina ${cls} ${st}" href="#/vita/viaggi/${x.id}" style="--a:${a};--b:${b};--c:${c}">
+    <span class="ct-sole"></span><span class="ct-onde"></span>${angolo}
+    <span class="ct-testo"><small>${esc(x.paese || (st === "sogno" ? "Da sogno" : "Viaggio"))}</small><b>${esc(x.dove)}</b><em>${dateVg(x)}</em></span></a>`;
+}
+/* sezione nel Diario */
+async function htmlViaggiDiario() {
+  const vi = await Rac.get("viaggi"), l = vi.viaggi || [];
+  const prossimi = l.filter((x) => ["futuro", "ora"].includes(statoVg(x))).sort((a, b) => a.dal.localeCompare(b.dal));
+  const sogni = l.filter((x) => statoVg(x) === "sogno"), fatti = l.filter((x) => statoVg(x) === "fatto");
+  const paesi = new Set(fatti.map((x) => (x.paese || x.dove).trim().toLowerCase()));
+  return `<div class="sezione"><h2>Viaggi</h2><a href="#/vita/viaggi">${fatti.length ? `${fatti.length} fatt${fatti.length === 1 ? "o" : "i"} · ${paesi.size} ${paesi.size === 1 ? "posto" : "posti"}` : "Apri"}</a></div>
+    <div class="ct-scorri">${[...prossimi, ...sogni.slice(0, 4)].map((x) => cartolina(x)).join("")}
+      <button type="button" class="cartolina nuova" id="vg-nuovo-diario"><span>${svg("aereo")}</span><b>${l.length ? "Nuovo viaggio" : "Dove vuoi andare?"}</b><em>${l.length ? "Programmato o da sogno" : "Segna i viaggi in programma e quelli che sogni"}</em></button></div>`;
+}
 async function vistaViaggi() {
-  const vi = await Rac.get("viaggi"), l = vi.viaggi || [], oggi = oggiIso();
-  const prossimi = l.filter((x) => x.dal && (x.al || x.dal) >= oggi).sort((a, b) => a.dal.localeCompare(b.dal));
-  const sogni = l.filter((x) => !x.dal), fatti = l.filter((x) => x.dal && (x.al || x.dal) < oggi).sort((a, b) => b.dal.localeCompare(a.dal));
-  const posti = new Set(fatti.map((x) => x.dove.trim().toLowerCase())), paesi = new Set(fatti.map((x) => (x.paese || "").trim().toLowerCase()).filter(Boolean));
-  const card = (x) => `<a class="voce vg-card" href="#/vita/viaggi/${x.id}"><div class="vg-data">${x.dal ? `<small>${MESI[+x.dal.slice(5, 7) - 1]}</small><b>${+x.dal.slice(8)}</b>` : svg("aereo")}</div><div class="corpo"><div class="tit">${esc(x.dove)}</div><div class="sub">${[x.paese ? esc(x.paese) : "", x.dal ? (x.al && x.al !== x.dal ? `${dataIt(x.dal).replace(/ \d{4}$/, "")} – ${dataIt(x.al)}` : dataIt(x.dal)) : "Un giorno…", x.dal && x.dal >= oggi ? tra(giorniA(x.dal)) : ""].filter(Boolean).join(" · ")}</div>
-    ${x.valigia?.length && x.dal >= oggi ? `<div class="pe-barra"><i style="width:${Math.round((x.valigia.filter((v) => v.ok).length / x.valigia.length) * 100)}%"></i></div>` : ""}</div><div class="dx">›</div></a>`;
-  app.innerHTML = `${testa("Viaggi", "Dove vai, dove sogni di andare, dove sei stato")}
-    ${prossimi[0] ? `<a class="hero vg-hero" href="#/vita/viaggi/${prossimi[0].id}"><div class="hm">Prossimo viaggio</div><b>${esc(prossimi[0].dove)}</b><span>${giorniA(prossimi[0].dal) > 0 ? `tra <em>${giorniA(prossimi[0].dal)}</em> giorni` : "Sei in viaggio!"}</span></a>` : ""}
-    <div class="vg-numeri"><div><b>${fatti.length}</b><small>viaggi fatti</small></div><div><b>${posti.size}</b><small>posti visti</small></div><div><b>${paesi.size}</b><small>paesi</small></div></div>
-    ${prossimi.length ? `<div class="sezione"><h2>In programma</h2></div><div class="lista">${prossimi.map(card).join("")}</div>` : ""}
+  const vi = await Rac.get("viaggi"), l = vi.viaggi || [];
+  const prossimi = l.filter((x) => ["futuro", "ora"].includes(statoVg(x))).sort((a, b) => a.dal.localeCompare(b.dal));
+  const sogni = l.filter((x) => statoVg(x) === "sogno"), fatti = l.filter((x) => statoVg(x) === "fatto").sort((a, b) => b.dal.localeCompare(a.dal));
+  const paesi = new Set(fatti.map((x) => (x.paese || "").trim().toLowerCase()).filter(Boolean)), posti = new Set(fatti.map((x) => x.dove.trim().toLowerCase()));
+  const giorniFuori = fatti.reduce((t, x) => t + (x.al ? Math.round((new Date(x.al) - new Date(x.dal)) / 864e5) + 1 : 1), 0);
+  app.innerHTML = `${testa("Viaggi", prossimi[0] ? `Prossima partenza: ${esc(prossimi[0].dove)}` : "Dove vai, dove sogni di andare, dove sei stato")}
+    ${prossimi[0] ? cartolina(prossimi[0], "grande") : ""}
+    ${fatti.length ? `<div class="vg-numeri"><div><b>${fatti.length}</b><small>viagg${fatti.length === 1 ? "io" : "i"}</small></div><div><b>${posti.size}</b><small>posti</small></div><div><b>${paesi.size}</b><small>paes${paesi.size === 1 ? "e" : "i"}</small></div><div><b>${giorniFuori}</b><small>giorni via</small></div></div>` : ""}
+    ${prossimi.length > 1 ? `<div class="sezione"><h2>In programma</h2></div><div class="ct-griglia">${prossimi.slice(1).map((x) => cartolina(x)).join("")}</div>` : ""}
     <div class="sezione"><h2>Da sogno</h2><button type="button" class="link-btn" id="vg-sogno">＋ Aggiungi</button></div>
-    ${sogni.length ? `<div class="lista">${sogni.map(card).join("")}</div>` : `<p class="small muted" style="margin:0 4px 14px">I posti che vuoi vedere prima o poi.</p>`}
-    ${fatti.length ? `<div class="sezione"><h2>Dove sei stato</h2></div><div class="lista">${fatti.map(card).join("")}</div>` : ""}`;
+    ${sogni.length ? `<div class="ct-griglia">${sogni.map((x) => cartolina(x)).join("")}</div>` : `<p class="small muted" style="margin:0 4px 14px">I posti che vuoi vedere prima o poi: quando prenoti, metti le date e diventa un viaggio vero.</p>`}
+    ${fatti.length ? `<div class="sezione"><h2>Dove sei stato</h2></div><div class="timbri">${fatti.map((x) => { const [a, b] = tintaVg(x.dove); return `<a class="timbro" href="#/vita/viaggi/${x.id}" style="--a:${a};--b:${b}"><span><small>${x.dal.slice(0, 4)}</small><b>${esc(x.dove)}</b>${x.voto ? `<i>${"★".repeat(x.voto)}</i>` : x.paese ? `<i>${esc(x.paese)}</i>` : ""}</span></a>`; }).join("")}</div>` : ""}`;
   $("#vg-sogno").onclick = () => modificaViaggio({ sogno: true });
   fabVita("Nuovo viaggio", () => modificaViaggio({}));
 }
@@ -703,23 +631,24 @@ function modificaViaggio(x) {
   const nuovo = !x.id;
   const v = foglio(`<h3>${nuovo ? (x.sogno ? "Un posto da sogno" : "Nuovo viaggio") : esc(x.dove)} ${xBtn}</h3><form id="fvg">
     <div class="riga"><label class="campo" style="flex:2"><span>Dove</span><input type="text" name="dove" value="${esc(x.dove || "")}" placeholder="Es. Lisbona" required autocomplete="off"></label><label class="campo"><span>Paese</span><input type="text" name="paese" value="${esc(x.paese || "")}" placeholder="Portogallo" autocomplete="off"></label></div>
-    ${x.sogno && nuovo ? "" : `<div class="riga"><label class="campo"><span>Partenza</span><input type="date" name="dal" value="${esc(x.dal || "")}"></label><label class="campo"><span>Ritorno</span><input type="date" name="al" value="${esc(x.al || "")}"></label></div>
-    <p class="small muted" style="margin:-4px 4px 10px">Con le date lo metto nel Calendario${calAutomatico() ? " (e sull'iPhone)" : ""}. Senza date resta tra i sogni.</p>`}
+    <div class="riga"><label class="campo"><span>Partenza</span><input type="date" name="dal" value="${esc(x.dal || "")}"></label><label class="campo"><span>Ritorno</span><input type="date" name="al" value="${esc(x.al || "")}"></label></div>
+    <p class="small muted" style="margin:-4px 4px 10px">Senza date resta tra i sogni. Con le date future va nel Calendario${calAutomatico() ? " e sull'iPhone" : ""}; con date passate tra i viaggi fatti.</p>
     <label class="campo"><span>Note</span><textarea name="note" placeholder="Con chi, dove dormi, cosa vuoi vedere…">${esc(x.note || "")}</textarea></label>
     <button class="btn block">Salva</button>${nuovo ? "" : `<button type="button" class="btn danger block" id="vg-del" style="margin-top:8px">Elimina viaggio</button>`}</form>`);
   const f = $("#fvg", v);
   f.onsubmit = async (e) => {
     e.preventDefault(); if (!f.dove.value.trim()) return;
-    const dal = f.dal?.value || null, al = f.al?.value && dal && f.al.value >= dal ? f.al.value : dal;
+    const dal = f.dal.value || null, al = f.al.value && dal && f.al.value >= dal ? f.al.value : dal;
     const y = { valigia: [], ...x, id: x.id || nuovoId(), dove: f.dove.value.trim(), paese: f.paese.value.trim(), dal, al, note: f.note.value.trim() }; delete y.sogno;
-    // con le date (future) va nel Calendario; senza date esce; un viaggio già fatto resta com'è
-    const ev = dal && dal >= oggiIso() ? await collegaCalendario(y, { titolo: `Viaggio a ${y.dove}`, inizio: dal, fine: al, icona: "✈️", note: y.note }) : !dal ? await collegaCalendario(y, null) : null;
+    // date future: nel Calendario; senza date: fuori; un viaggio già fatto resta com'è
+    const ev = dal && (al || dal) >= oggiIso() ? await collegaCalendario(y, { titolo: `Viaggio a ${y.dove}`, inizio: dal, fine: al, icona: "✈️", note: y.note }) : !dal ? await collegaCalendario(y, null) : null;
     const vi = await Rac.get("viaggi"); vi.viaggi = vi.viaggi || []; vi.viaggi = nuovo ? [...vi.viaggi, y] : vi.viaggi.map((z) => (z.id === x.id ? y : z));
-    await Rac.set("viaggi", vi); v.chiudi(); toast("Salvato"); versoIphone([ev]); nuovo ? (location.hash = "#/vita/viaggi/" + y.id) : vistaViaggio(y.id);
+    await Rac.set("viaggi", vi); v.chiudi(); toast("Salvato"); versoIphone([ev]);
+    if (location.hash === "#/vita/viaggi/" + y.id) vistaViaggio(y.id); else location.hash = "#/vita/viaggi/" + y.id;
   };
   $("#vg-del", v) && ($("#vg-del", v).onclick = async () => {
     if (!(await conferma(`Eliminare ${x.dove}?`, "Elimina"))) return;
-    if (x.dal && x.dal >= oggiIso()) await collegaCalendario(x, null);
+    if (statoVg(x) !== "fatto") await collegaCalendario(x, null);
     const vi = await Rac.get("viaggi"); vi.viaggi = (vi.viaggi || []).filter((z) => z.id !== x.id); await Rac.set("viaggi", vi); v.chiudi(); location.hash = "#/vita/viaggi";
   });
 }
@@ -727,21 +656,25 @@ async function vistaViaggio(id) {
   const vi = await Rac.get("viaggi"), x = (vi.viaggi || []).find((y) => y.id === id);
   if (!x) { location.hash = "#/vita/viaggi"; return; }
   x.valigia = x.valigia || [];
-  const fatti = x.valigia.filter((y) => y.ok).length, g = x.dal ? giorniA(x.dal) : null;
-  app.innerHTML = `${testa(esc(x.dove), [x.paese, x.dal ? (x.al && x.al !== x.dal ? `${dataIt(x.dal)} – ${dataIt(x.al)}` : dataIt(x.dal)) : "Da sogno"].filter(Boolean).join(" · "), "#/vita/viaggi")}
-    <section class="hero vg-hero"><div class="hm">${g == null ? "Un giorno ci andrai" : g > 0 ? "Partenza" : (x.al || x.dal) >= oggiIso() ? "In viaggio" : "Ci sei stato"}</div><b>${esc(x.dove)}</b><span>${g == null ? "Metti le date quando lo prenoti" : g > 0 ? `tra <em>${g}</em> giorni` : g === 0 ? "Si parte oggi!" : dataIt(x.dal)}</span>
-      <button type="button" class="btn sec" id="vg-mod" style="margin-top:12px">Modifica</button></section>
-    ${x.note ? `<div class="card" style="white-space:pre-wrap">${esc(x.note)}</div>` : ""}
-    <div class="sezione"><h2>Valigia${x.valigia.length ? ` · ${fatti}/${x.valigia.length}` : ""}</h2>${x.valigia.length ? `<button type="button" class="link-btn" id="vg-reset">Svuota spunte</button>` : ""}</div>
+  const st = statoVg(x), fatti = x.valigia.filter((y) => y.ok).length;
+  app.innerHTML = `${testa(esc(x.dove), [x.paese, st === "sogno" ? "Da sogno" : dateVg(x)].filter(Boolean).map(esc).join(" · "), "#/vita/viaggi")}
+    <div class="ct-hero">${cartolina(x, "grande")}<button type="button" class="ct-mod" id="vg-mod" aria-label="Modifica">${svg("matita")}</button></div>
+    ${st === "fatto" ? `<div class="sezione"><h2>Com'è andata</h2></div>
+      <div class="card vg-ricordo"><div class="stelle-input" id="vg-stelle">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-s="${n}" class="${n <= (x.voto || 0) ? "on" : ""}" aria-label="${n} stelle">★</button>`).join("")}</div>
+        <textarea id="vg-ricordo" placeholder="Il posto più bello, dove avete mangiato, cosa rifaresti…">${esc(x.ricordo || "")}</textarea></div>` : ""}
+    ${x.note ? `<div class="sezione"><h2>Note</h2></div><div class="card" style="white-space:pre-wrap">${esc(x.note)}</div>` : ""}
+    ${st !== "fatto" ? `<div class="sezione"><h2>Valigia${x.valigia.length ? ` · ${fatti}/${x.valigia.length}` : ""}</h2>${x.valigia.length ? `<button type="button" class="link-btn" id="vg-reset">Svuota spunte</button>` : ""}</div>
     ${x.valigia.length ? `<div class="pe-barra" style="margin:0 4px 10px"><i style="width:${Math.round((fatti / x.valigia.length) * 100)}%"></i></div>` : ""}
     <form class="df-agg" id="vg-agg"><input type="text" id="vg-cosa" placeholder="Aggiungi alla valigia…" autocomplete="off" enterkeyhint="done"><button class="btn" aria-label="Aggiungi">${svg("piu")}</button></form>
     ${x.valigia.length ? `<div class="lista valigia">${x.valigia.map((y, i) => `<div class="voce df-voce ${y.ok ? "fatta" : ""}"><button type="button" class="df-spunta" data-ok="${i}" aria-pressed="${!!y.ok}">${svg("spunta")}</button><div class="corpo"><div class="tit">${esc(y.t)}</div></div><button type="button" class="mod-x" data-via="${i}" aria-label="Togli">✕</button></div>`).join("")}</div>`
-      : `<button type="button" class="btn sec block" id="vg-base">Parti dalla lista base (${VALIGIA_BASE.length} cose)</button>`}`;
-  const salva = async () => { const v2 = await Rac.get("viaggi"); v2.viaggi = (v2.viaggi || []).map((z) => (z.id === x.id ? x : z)); await Rac.set("viaggi", v2); vistaViaggio(id); };
+      : `<button type="button" class="btn sec block" id="vg-base">Parti dalla lista base (${VALIGIA_BASE.length} cose)</button>`}` : ""}`;
+  const salva = async (ridisegna = true) => { const v2 = await Rac.get("viaggi"); v2.viaggi = (v2.viaggi || []).map((z) => (z.id === x.id ? x : z)); await Rac.set("viaggi", v2); if (ridisegna) vistaViaggio(id); };
   $("#vg-mod").onclick = () => modificaViaggio(x);
-  $("#vg-agg").onsubmit = (e) => { e.preventDefault(); const t = $("#vg-cosa").value.trim(); if (!t) return; x.valigia.push({ t, ok: false }); salva().then(() => $("#vg-cosa")?.focus()); };
+  $("#vg-agg") && ($("#vg-agg").onsubmit = (e) => { e.preventDefault(); const t = $("#vg-cosa").value.trim(); if (!t) return; x.valigia.push({ t, ok: false }); salva().then(() => $("#vg-cosa")?.focus()); });
   $("#vg-base") && ($("#vg-base").onclick = () => { x.valigia = VALIGIA_BASE.map((t) => ({ t, ok: false })); salva(); });
   $("#vg-reset") && ($("#vg-reset").onclick = () => { x.valigia.forEach((y) => (y.ok = false)); salva(); });
+  let tr; $("#vg-ricordo") && ($("#vg-ricordo").oninput = (e) => { clearTimeout(tr); tr = setTimeout(() => { x.ricordo = e.target.value; salva(false); }, 600); });
+  $("#vg-stelle") && ($("#vg-stelle").onclick = (e) => { const b = e.target.closest("[data-s]"); if (!b) return; x.voto = x.voto === +b.dataset.s ? 0 : +b.dataset.s; $$("#vg-stelle button").forEach((s) => s.classList.toggle("on", +s.dataset.s <= x.voto)); salva(false); });
   app.onclick = (e) => {
     const o = e.target.closest("[data-ok]"); if (o) { const y = x.valigia[+o.dataset.ok]; y.ok = !y.ok; return salva(); }
     const d = e.target.closest("[data-via]"); if (d) { x.valigia.splice(+d.dataset.via, 1); return salva(); }
