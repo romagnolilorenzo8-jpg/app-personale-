@@ -1671,10 +1671,12 @@ async function vistaCartella(id) {
     ${catPag ? `<div id="pag-box">${catPag.html}</div>` : ""}
     ${eCartellaLavori(c) ? `<button class="btn block" id="nuovo-lavoro" style="margin-bottom:14px">💼 Aggiungi un lavoro</button>` : ""}
     ${eCartellaCase(c) ? `<button class="btn block" id="nuova-casa" style="margin-bottom:14px">🏠 Aggiungi una casa</button>` : ""}
+    ${eVeicolo(c) ? `<div id="veicolo-box"></div>` : ""}${cartellaSalute()?.id === c.id ? `<div id="salute-box"></div>` : ""}
     ${eCartellaLavori(c) && figli.some((f) => f.tipo === "lavoro")
       ? `<div class="sezione" style="margin-top:6px"><h2>💼 I miei lavori</h2></div>${htmlCartelle(figli.filter((f) => f.tipo === "lavoro"))}
          ${figli.some((f) => f.tipo !== "lavoro") ? `<div class="sezione"><h2>🏛️ Tasse e altro</h2></div>${htmlCartelle(figli.filter((f) => f.tipo !== "lavoro"))}` : ""}`
       : eCartellaCase(c) ? htmlCase(figli)
+      : cartellaMezzi()?.id === c.id ? await htmlMezzi(figli)
       : c.tipo === "lavoro" && figli.some((f) => f.tipo === "lavoro")
       ? `${figli.some((f) => f.tipo !== "lavoro") ? htmlCartelle(figli.filter((f) => f.tipo !== "lavoro")) : ""}
          <div class="sezione"><h2>📦 Incarichi e sedi</h2></div>${htmlCartelle(figli.filter((f) => f.tipo === "lavoro"))}`
@@ -1682,12 +1684,15 @@ async function vistaCartella(id) {
     ${htmlNote(c)}
     ${c.tipo === "lavoro" ? `<button class="btn sec block" id="nuovo-incarico" style="margin-top:16px">${svg("piu")} Aggiungi un incarico o una sede</button>` : ""}
     ${docs.length ? `<div class="sezione"><h2>Documenti</h2><span class="muted small">${docs.length}</span></div><div id="docs">${htmlDocs(docs)}</div>` : ""}
-    ${!docs.length && !catPag && !CON_MODELLO.includes(c.tipo) && !eCartellaLavori(c) && !eCartellaCase(c) ? `<button class="vuoto-cta" id="agg"><span class="big">${figli.length ? "📄" : esc(c.icona)}</span><b>${figli.length ? "Aggiungi un documento qui" : "Questa cartella è vuota"}</b><span class="muted small">Tocca per fotografare o scegliere un file</span></button>` : ""}`;
+    ${!docs.length && !catPag && !CON_MODELLO.includes(c.tipo) && !eCartellaLavori(c) && !eCartellaCase(c) && cartellaMezzi()?.id !== c.id ? `<button class="vuoto-cta" id="agg"><span class="big">${figli.length ? "📄" : esc(c.icona)}</span><b>${figli.length ? "Aggiungi un documento qui" : "Questa cartella è vuota"}</b><span class="muted small">Tocca per fotografare o scegliere un file</span></button>` : ""}`;
   const ric = () => vistaCartella(id);
   if (docs.length) collegaDocs($("#docs"), docs, ric);
   if (catPag) collegaPagamenti($("#pag-box"), catPag.l, ric, c.id);
   collegaNote(c, ric);
   $("#nuova-casa") && ($("#nuova-casa").onclick = () => nuovaCasa(id));
+  $("#nuovo-mezzo") && ($("#nuovo-mezzo").onclick = () => nuovoMezzo(id));
+  $("#veicolo-box") && (await disegnaVeicolo($("#veicolo-box"), c, ric));
+  $("#salute-box") && (await disegnaSalute($("#salute-box"), ric));
   $("#nuovo-incarico") && ($("#nuovo-incarico").onclick = async () => {
     const nome = await chiedi(`Nuovo incarico in “${c.nome}”`, "", { placeholder: "Es. Inventario Coop Ancona",
       aiuto: "Creo una cartella con dentro Contratto, Buste paga e lo spazio per le note." });
@@ -3168,8 +3173,10 @@ async function vistaDiarioMenu() {
       ${Object.entries(lista).filter(([, n]) => n).map(([t, n]) => `<a class="chip" href="#/diario/${t}/${t === "libro" ? "da leggere" : "da vedere"}">${n} ${t === "libro" ? (n === 1 ? "libro da leggere" : "libri da leggere") : t === "film" ? `film da vedere` : `seri${n === 1 ? "e" : "e"} da vedere`}</a>`).join("")}</div>` : ""}
     <div class="sezione"><h2>Studio e vita</h2></div>
     <div class="lista dm-lista diario-menu">${["esame", "compleanno", "acquisto"].map((k) => `<a class="voce dm-tile" href="#/diario/${k}"><div class="thumb">${svg(ICO_D[k])}</div>
-      <div class="corpo"><div class="tit">${TIPI_D[k].nome}</div><div class="sub">${esc(sotto[k])}</div></div><span class="dm-n">${di(k).length}</span><div class="dx">›</div></a>`).join("")}</div>
-    ${htmlVitaDiario()}`;
+      <div class="corpo"><div class="tit">${TIPI_D[k].nome}</div><div class="sub">${esc(sotto[k])}</div></div><span class="dm-n">${di(k).length}</span><div class="dx">›</div></a>`).join("")}
+      ${await htmlStudioVita()}</div>
+    ${await htmlViaggiDiario()}`;
+  $("#vg-nuovo-diario") && ($("#vg-nuovo-diario").onclick = () => modificaViaggio({}));
   collegaDaFare($("#df"), di("dafare"), async (o) => { await vistaDiarioMenu(); if (o?.fuoco) $("#df-nuovo").focus(); });
 }
 
