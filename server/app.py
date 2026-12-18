@@ -1292,6 +1292,15 @@ def _norm_extra(tipo: str, e: dict | None) -> dict:
         r = {"copertina": cop if isinstance(cop, str) and len(cop) < 400000 else None, "copertina_cercata": bool(e.get("copertina_cercata"))}
         if e.get("copertina_da") in ("auto", "scelta"):
             r["copertina_da"] = e["copertina_da"]
+        # dove sono arrivato: stagione, puntata e minuto (film: solo il minuto)
+        p = e.get("punto") if isinstance(e.get("punto"), dict) else {}
+        punto = {}
+        for k, mx in (("stagione", 99), ("episodio", 999), ("minuto", 600)):
+            v = _numero(p.get(k))
+            if v is not None and 0 <= v <= mx:
+                punto[k] = int(round(v))
+        if punto:
+            r["punto"] = punto
         return r
     return {}
 

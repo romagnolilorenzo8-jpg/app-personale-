@@ -3102,11 +3102,21 @@ function htmlVoceDiario(x) {
 const ICO_D = { film: "film", libro: "libro", serie: "serie", compleanno: "torta", esame: "laurea", acquisto: "euro" };
 /* stati di film, libri e serie: "" = visto / letto */
 const STATI_C = {
-  film: [["", "Visti"], ["da vedere", "Da vedere"]],
+  film: [["", "Visti"], ["in corso", "Sto guardando"], ["da vedere", "Da vedere"]],
   serie: [["", "Viste"], ["in corso", "Sto guardando"], ["da vedere", "Da vedere"]],
   libro: [["", "Letti"], ["in corso", "Sto leggendo"], ["da leggere", "Da leggere"]],
 };
-const STATO_UNO = { film: { "": "Visto", "da vedere": "Da vedere" }, serie: { "": "Vista", "in corso": "La sto guardando", "da vedere": "Da vedere" }, libro: { "": "Letto", "in corso": "Lo sto leggendo", "da leggere": "Da leggere" } };
+const STATO_UNO = { film: { "": "Visto", "in corso": "Lo sto guardando", "da vedere": "Da vedere" }, serie: { "": "Vista", "in corso": "La sto guardando", "da vedere": "Da vedere" }, libro: { "": "Letto", "in corso": "Lo sto leggendo", "da leggere": "Da leggere" } };
+/* dove sei arrivato con un film o una serie: "Stagione 2 · Puntata 5 · al minuto 23" */
+const testoMinuto = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` : `${m} min`);
+function testoPunto(x, corto) {
+  const p = x.extra?.punto; if (!p || x.stato !== "in corso") return "";
+  const pezzi = x.tipo === "serie" ? [p.stagione != null ? (corto ? `S${p.stagione}` : `Stagione ${p.stagione}`) : "", p.episodio != null ? (corto ? `E${p.episodio}` : `Puntata ${p.episodio}`) : ""] : [];
+  if (p.minuto) pezzi.push(corto ? testoMinuto(p.minuto) : `al minuto ${testoMinuto(p.minuto)}`);
+  return pezzi.filter(Boolean).join(corto ? " · " : " · ");
+}
+/* "1:12" o "72" → 72 minuti */
+const leggiMinuto = (t) => { t = String(t || "").trim(); if (!t) return null; const m = t.match(/^(\d{1,2})[:.,h ]\s*(\d{1,2})/); const n = m ? +m[1] * 60 + +m[2] : parseInt(t, 10); return Number.isFinite(n) ? Math.max(0, Math.min(600, n)) : null; };
 const coloreTitolo = (t) => COLORI[[...(t || "x")].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORI.length];
 /* copertina: l'immagine se c'è, altrimenti una locandina tipografica col titolo */
 const htmlCopertina = (x, cls = "") => {
@@ -3134,6 +3144,7 @@ async function vistaDiarioMenu() {
   const ora = [
     ...di("libro").filter((x) => x.stato === "in corso").slice(0, 2).map((x) => [x, "Stai leggendo"]),
     ...di("serie").filter((x) => x.stato === "in corso").slice(0, 2).map((x) => [x, "Stai guardando"]),
+    ...di("film").filter((x) => x.stato === "in corso").slice(0, 2).map((x) => [x, "Film a metà"]),
   ];
   const lista = { film: di("film").filter((x) => x.stato === "da vedere").length, serie: di("serie").filter((x) => x.stato === "da vedere").length, libro: di("libro").filter((x) => x.stato === "da leggere").length };
   const sotto = {
@@ -3151,7 +3162,7 @@ async function vistaDiarioMenu() {
     <div class="sezione"><h2>Film, libri e serie</h2></div>
     <div class="cultura">${["film", "libro", "serie"].map(tile).join("")}</div>
     ${ora.length || lista.film + lista.serie + lista.libro ? `<div class="cu-ora">
-      ${ora.map(([x, et]) => `<a class="cu-in-corso" href="#/diario/${x.tipo}/in corso">${htmlCopertina(x, "mini")}<span><small>${et}</small><b>${esc(x.titolo)}</b></span></a>`).join("")}
+      ${ora.map(([x, et]) => `<a class="cu-in-corso" href="#/diario/${x.tipo}/in corso">${htmlCopertina(x, "mini")}<span><small>${et}</small><b>${esc(x.titolo)}</b>${testoPunto(x, true) ? `<em class="cu-punto">${testoPunto(x, true)}</em>` : ""}</span></a>`).join("")}
       ${Object.entries(lista).filter(([, n]) => n).map(([t, n]) => `<a class="chip" href="#/diario/${t}/${t === "libro" ? "da leggere" : "da vedere"}">${n} ${t === "libro" ? (n === 1 ? "libro da leggere" : "libri da leggere") : t === "film" ? `film da vedere` : `seri${n === 1 ? "e" : "e"} da vedere`}</a>`).join("")}</div>` : ""}
     <div class="sezione"><h2>Studio e vita</h2></div>
     <div class="lista dm-lista diario-menu">${["esame", "compleanno", "acquisto"].map((k) => `<a class="voce dm-tile" href="#/diario/${k}"><div class="thumb">${svg(ICO_D[k])}</div>
@@ -3244,14 +3255,14 @@ async function vistaCultura(tipo, statoScelto) {
     "": `Ancora niente qui. Tocca <b>＋</b> quando hai finito ${tipo === "libro" ? "un libro" : tipo === "film" ? "un film" : "una serie"}, oppure scrivilo in chat.`,
     "da vedere": `La tua lista è vuota. Hai sentito parlare di ${tipo === "film" ? "un film" : "una serie"} che vuoi vedere? Tocca <b>＋</b> e segnalo qui.`,
     "da leggere": "La tua lista è vuota. Tocca <b>＋</b> per segnare un libro che vuoi leggere.",
-    "in corso": tipo === "libro" ? "Nessun libro in lettura. Quando ne inizi uno, segnalo qui." : "Nessuna serie in corso.",
+    "in corso": tipo === "libro" ? "Nessun libro in lettura. Quando ne inizi uno, segnalo qui." : tipo === "film" ? "Nessun film lasciato a metà. Se ne interrompi uno, segna qui il minuto." : "Nessuna serie in corso.",
   };
   app.innerHTML = `<div class="top"><a class="iconbtn" href="#/diario" aria-label="Diario">‹</a><h1>${t.nome}<small>${tutte.length ? `${conta("")} ${STATI_C[tipo][0][1].toLowerCase()}` : "Ancora vuoto"}</small></h1></div>
     <div class="segmento cu-stati" role="tablist">${stati.map(([k, n]) => `<button type="button" role="tab" data-st="${k}" class="${k === stato ? "on" : ""}" aria-selected="${k === stato}">${n}${conta(k) ? ` <i>${conta(k)}</i>` : ""}</button>`).join("")}</div>
     ${stato === "" && lista.length ? `<div class="cu-numeri"><span><b>${lista.filter((x) => (x.data || "").startsWith(anno)).length}</b> nel ${anno}</span>${voti.length ? `<span>voto medio <b>${dec(voti.reduce((a, b) => a + b, 0) / voti.length, 1)}</b> ★</span>` : ""}</div>` : ""}
     ${lista.length ? `<div class="galleria" id="dl">${lista.map((x) => `<button type="button" class="voce cu-card" data-dv="${x.id}">${htmlCopertina(x)}
         <span class="tit">${esc(x.titolo)}</span>
-        <span class="sub">${[tipo === "libro" && x.autore ? esc(x.autore) : "", stato === "" && x.voto ? `<span class="stelle-mini" aria-label="${x.voto} stelle su 5">${"★".repeat(x.voto)}</span>` : "", stato === "" && !x.voto && x.data ? dataIt(x.data).replace(/ \d{4}$/, "") : ""].filter(Boolean).join(" · ")}</span></button>`).join("")}</div>`
+        <span class="sub">${[tipo === "libro" && x.autore ? esc(x.autore) : "", stato === "" && x.voto ? `<span class="stelle-mini" aria-label="${x.voto} stelle su 5">${"★".repeat(x.voto)}</span>` : "", stato === "" && !x.voto && x.data ? dataIt(x.data).replace(/ \d{4}$/, "") : "", testoPunto(x, true) ? `<b class="cu-punto">${testoPunto(x, true)}</b>` : ""].filter(Boolean).join(" · ")}</span></button>`).join("")}</div>`
       : `<div class="vuoto cu-vuoto-testo">${vuoti[stato]}</div>`}`;
   $$(".cu-stati [data-st]").forEach((b) => (b.onclick = () => vistaCultura(tipo, b.dataset.st)));
   const ricarica = () => vistaCultura(tipo, stato);
@@ -3682,6 +3693,14 @@ function modificaVoceDiario(x, dopo) {
       <label class="campo"><span>Anno <i class="muted">(facolt.)</i></span><input type="number" name="anno" inputmode="numeric" min="1900" max="2100" value="${x.anno || ""}"></label></div>`
     : `${x.tipo === "libro" ? `<label class="campo"><span>Autore</span><input type="text" name="autore" value="${esc(x.autore || "")}" autocomplete="off"></label>` : ""}
       ${cultura ? `<div class="campo"><span>A che punto sei</span><div class="segmento ${STATI_C[x.tipo].length === 3 ? "tre" : ""}" id="stato-sc">${STATI_C[x.tipo].map(([k]) => `<button type="button" data-st="${k}">${STATO_UNO[x.tipo][k]}</button>`).join("")}</div></div>` : ""}
+      ${x.tipo === "film" || x.tipo === "serie" ? `<div id="punto" class="punto-box">
+        <div class="ap-et">Dove sei arrivato</div>
+        ${x.tipo === "serie" ? `<div class="riga">
+          <label class="campo"><span>Stagione</span><div class="passo-num"><button type="button" data-meno="stagione" aria-label="Stagione precedente">−</button><input type="number" name="p_stagione" inputmode="numeric" min="1" max="99" value="${x.extra?.punto?.stagione ?? 1}"><button type="button" data-piu="stagione" aria-label="Stagione successiva">＋</button></div></label>
+          <label class="campo"><span>Puntata</span><div class="passo-num"><button type="button" data-meno="episodio" aria-label="Puntata precedente">−</button><input type="number" name="p_episodio" inputmode="numeric" min="1" max="999" value="${x.extra?.punto?.episodio ?? 1}"><button type="button" data-piu="episodio" aria-label="Puntata successiva">＋</button></div></label></div>` : ""}
+        <label class="campo"><span>${x.tipo === "serie" ? "Minuto della puntata" : "Minuto a cui sei arrivato"} <i class="muted">(es. 1:12 o 72)</i></span><input type="text" name="p_minuto" inputmode="numeric" value="${x.extra?.punto?.minuto ? `${Math.floor(x.extra.punto.minuto / 60)}:${String(x.extra.punto.minuto % 60).padStart(2, "0")}` : ""}" placeholder="0:00" autocomplete="off"></label>
+        ${x.tipo === "serie" ? `<button type="button" class="chip" id="p-finita">Puntata finita: passa alla prossima</button>` : ""}
+      </div>` : ""}
       <div id="solo-fatto">
         <label class="campo"><span id="et-quando">${x.tipo === "libro" ? "Finito il" : "Visto il"}</span><input type="date" name="data" value="${esc(x.data || "")}"></label>
         <div class="campo"><span>Quanto ti è piaciuto</span><div class="stelle-input" id="si">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-s="${n}" aria-label="${n} stell${n === 1 ? "a" : "e"}">★</button>`).join("")}</div></div>
@@ -3694,6 +3713,7 @@ function modificaVoceDiario(x, dopo) {
     if (!cultura) return;
     $$("#stato-sc button", v).forEach((b) => b.classList.toggle("on", b.dataset.st === stato));
     $("#solo-fatto", v).hidden = stato === "da vedere" || stato === "da leggere";
+    if ($("#punto", v)) $("#punto", v).hidden = stato !== "in corso";
     $("#et-quando", v).textContent = stato === "in corso" ? (x.tipo === "libro" ? "Iniziato il" : "Iniziata il") : x.tipo === "libro" ? "Finito il" : "Visto il";
   };
   if (cultura) {
@@ -3706,6 +3726,13 @@ function modificaVoceDiario(x, dopo) {
     mostraStato();
   }
   $("#cambia-cop", v) && ($("#cambia-cop", v).onclick = () => { v.chiudi(); sceltaCopertina(x, dopo); });
+  if ($("#punto", v)) {
+    const campo = (k) => v.querySelector(`[name=p_${k}]`);
+    $("#punto", v).onclick = (ev) => {
+      const b = ev.target.closest("[data-piu],[data-meno]"); if (b) { const k = b.dataset.piu || b.dataset.meno, c = campo(k); c.value = Math.max(1, (+c.value || 1) + (b.dataset.piu ? 1 : -1)); if (k === "stagione" && b.dataset.piu) campo("episodio").value = 1; }
+      if (ev.target.closest("#p-finita")) { campo("episodio").value = (+campo("episodio").value || 0) + 1; campo("minuto").value = ""; toast(`Ora sei alla puntata ${campo("episodio").value}`); }
+    };
+  }
 
   const disegnaStelle = () => $$("#si button", v).forEach((b) => b.classList.toggle("on", +b.dataset.s <= voto));
   if (!comp) { disegnaStelle(); $("#si", v).onclick = (e) => { const s = e.target.dataset.s; if (s) { voto = voto === +s ? 0 : +s; disegnaStelle(); } }; }
@@ -3713,10 +3740,15 @@ function modificaVoceDiario(x, dopo) {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
     const lista = stato === "da vedere" || stato === "da leggere";
+    for (const k of Object.keys(d)) if (k.startsWith("p_")) delete d[k];
+    const fd = new FormData(e.target);
+    const punto = stato === "in corso" && (x.tipo === "film" || x.tipo === "serie") ? Object.fromEntries(Object.entries({
+      stagione: x.tipo === "serie" ? +fd.get("p_stagione") || null : null, episodio: x.tipo === "serie" ? +fd.get("p_episodio") || null : null, minuto: leggiMinuto(fd.get("p_minuto")) }).filter(([, v]) => v != null)) : null;
     const dati = { ...x, ...d, stato: cultura ? stato : x.stato || "", data: lista ? null : d.data ?? x.data, voto: comp || lista ? null : voto || null, giorno: d.giorno ? +d.giorno : null, mese: d.mese ? +d.mese : null, anno: d.anno ? +d.anno : null };
     // titolo cambiato: la copertina trovata da sola non vale più, la ricerco per il nuovo titolo
     const ricerca = x.id && ["film", "libro", "serie"].includes(x.tipo) && d.titolo && d.titolo.trim() !== x.titolo && x.extra?.copertina_da !== "scelta" && !/^data:/.test(x.extra?.copertina || "");
-    if (ricerca) dati.extra = { ...(x.extra || {}), copertina: null, copertina_cercata: false, copertina_da: "auto" };
+    if (x.tipo === "film" || x.tipo === "serie") { dati.extra = { ...(x.extra || {}) }; if (punto && Object.keys(punto).length) dati.extra.punto = punto; else if (stato !== "in corso") delete dati.extra.punto; else delete dati.extra.punto; }
+    if (ricerca) dati.extra = { ...(dati.extra || x.extra || {}), copertina: null, copertina_cercata: false, copertina_da: "auto" };
     try {
       const r = await api(x.id ? `/api/diario/${x.id}` : "/api/diario", { method: x.id ? "PUT" : "POST", json: dati }); v.remove(); toast("Salvato"); dopo && dopo();
       if (ricerca) cercaCopertineMancanti([{ ...dati, ...(r && r.id ? r : {}) }], dopo);
