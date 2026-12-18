@@ -96,20 +96,6 @@
       const mezzo = (resto.match(/\b(?:al|alla|all'|nel|nella|sul|sulla|per il|per la)\s*([a-zà-ù0-9 ]+?)(?:\s+(?:a|e|ho|segna|con|,)\b|,|$)/) || [])[1];
       return { azione: "rifornimento", euro: +mr[1].replace(",", "."), carburante: mr[2] === "gasolio" ? "diesel" : mr[2] || null, km: km ? +km.replace(/[.\s]/g, "") : null, mezzo: mezzo ? mezzo.trim() : null, ieri: /^ieri /.test(low) };
     }
-    // spesa veloce: "ho speso 12 euro di benzina", "spesi 30€ al supermercato", "speso 8,50 per la pizza"
-    const ms = low.match(/^(?:oggi |ieri )?(?:ho speso|spesi|speso|pagato|ho pagato)\s+(\d+(?:[.,]\d{1,2})?)\s*(?:€|euro|eur)?\s*(?:(?:di|per|al|alla|allo|ai|alle|in|da|dal|dalla|il|la|lo|le|gli|un|una)\s+)*(.*)$/);
-    if (ms && !rx("\\b(ho comprato|acquistato)\\b").test(low)) {
-      const nota = ms[2].replace(/[.!]+$/, "").trim();
-      const cat = /benzin|gasolio|diesel|carburante|autostrad|parchegg|treno|bus|metro|taxi|uber|pedagg|meccanic|gomm/.test(nota) ? "auto"
-        : /supermercat|spesa|coop|esselunga|conad|lidl|carrefour|eurospin|pam\b|frutta|verdura/.test(nota) ? "spesa"
-        : /pizz|ristorant|bar\b|caff|sushi|cena|pranzo|aperitiv|kebab|panin|mcdonald|burger|gelat/.test(nota) ? "mangiare"
-        : /cinema|concert|discotec|serata|giochi|videogioc|steam|playstation|biglietto/.test(nota) ? "svago"
-        : /farmaci|medic|visita|dentist|ottic/.test(nota) ? "salute"
-        : /libr|universit|tasse universit|corso|fotocopie|quaderni/.test(nota) ? "studio"
-        : /regal/.test(nota) ? "regali" : /vestit|scarpe|maglia|felpa|jeans|giacca|zara|nike/.test(nota) ? "vestiti"
-        : /affitto|bollett|luce|gas\b|acqua|internet|condominio|casa/.test(nota) ? "casa" : "altro";
-      return { azione: "spesa", importo: +ms[1].replace(",", "."), nota: nota ? nota[0].toUpperCase() + nota.slice(1) : "", cat, ieri: /^ieri /.test(low) };
-    }
     if (rx("\\b(bilancio|quanto ho (?:speso|guadagnato|incassato)|guadagno|guadagni|profitto|quanto ci ho guadagnato)\\b").test(low)) return { azione: "domanda", cosa: "bilancio" };
     if (rx("\\b(la mia media|media (?:dei )?(?:voti|esami)|qual è la (?:mia )?media|quanti (?:crediti|cfu))\\b").test(low)) return { azione: "domanda", cosa: "esami" };
     if (rx("\\b(come va|com'è|progressi|andamento|record|massimal[ei]|quanto sollevo)\\b").test(low) && /palestra|forza|massimal|allenam|panca|squat|stacco|esercizi/.test(low)) return { azione: "domanda", cosa: "palestra" };
