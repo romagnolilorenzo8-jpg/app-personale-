@@ -3174,9 +3174,7 @@ async function vistaDiarioMenu() {
     <div class="sezione"><h2>Studio e vita</h2></div>
     <div class="lista dm-lista diario-menu">${["esame", "compleanno", "acquisto"].map((k) => `<a class="voce dm-tile" href="#/diario/${k}"><div class="thumb">${svg(ICO_D[k])}</div>
       <div class="corpo"><div class="tit">${TIPI_D[k].nome}</div><div class="sub">${esc(sotto[k])}</div></div><span class="dm-n">${di(k).length}</span><div class="dx">›</div></a>`).join("")}
-      ${await htmlStudioVita()}</div>
-    ${await htmlViaggiDiario()}`;
-  $("#vg-nuovo-diario") && ($("#vg-nuovo-diario").onclick = () => modificaViaggio({}));
+      ${await htmlStudioVita()}</div>`;
   collegaDaFare($("#df"), di("dafare"), async (o) => { await vistaDiarioMenu(); if (o?.fuoco) $("#df-nuovo").focus(); });
 }
 
@@ -4116,6 +4114,21 @@ async function rispondi(testo) {
   if (r.azione === "altezza") {
     const prof = await api("/api/profilo"); await api("/api/profilo", { method: "PUT", json: { ...prof, altezza: String(r.altezza) } });
     return { da: "scrigno", html: `📏 Altezza salvata: <b>${r.altezza} cm</b>.`, azioni: [{ t: "apri", hash: "#/palestra", etichetta: "🏋️ Palestra" }] };
+  }
+  if (r.azione === "rifornimento") {
+    const au = await Rac.get("auto"), l = (au.veicoli || []).filter((v) => v.cartella && S.byId[v.cartella]);
+    const ve = (r.mezzo && l.find((v) => v.nome.toLowerCase().includes(r.mezzo) || r.mezzo.includes(v.nome.toLowerCase())))
+      || (r.carburante && l.filter((v) => (v.carburante || "benzina") === r.carburante).length === 1 && l.find((v) => (v.carburante || "benzina") === r.carburante))
+      || (l.length === 1 && l[0]) || l.slice().sort((a, b) => (b.rifornimenti?.at(-1)?.data || "").localeCompare(a.rifornimenti?.at(-1)?.data || ""))[0];
+    if (!ve) return { da: "scrigno", html: "Non trovo il mezzo: aprilo in <b>Cartelle › Mezzi di trasporto</b> (o aggiungilo) e poi riprova.", azioni: cartellaMezzi() ? [{ t: "apri", hash: "#/c/" + cartellaMezzi().id, etichetta: "Mezzi di trasporto" }] : [] };
+    if (r.carburante && !ve.carburante) ve.carburante = r.carburante;
+    const x = { id: nuovoId(), data: r.ieri ? piuGiorni(oggiIso(), -1) : oggiIso(), euro: Math.round(r.euro * 100) / 100, litri: null, km: r.km, prezzo: null };
+    ve.rifornimenti = [...(ve.rifornimenti || []), x]; if (r.km && (ve.km == null || r.km > ve.km)) ve.km = r.km;
+    await salvaVeicolo(ve);
+    const cn = consumi(ve), cb = carburanteDi(ve), li = litriDi(x, ve);
+    return { da: "scrigno", html: `Rifornimento per <b>${esc(ve.nome)}</b>: ${euro(x.euro)} di ${cb[1]}, circa ${dec(li, 1)} ${cb[3]}${r.km ? ` a ${kmIt(r.km)} km` : ""}.`
+      + (cn.ultimo && r.km ? `<br>Nell'ultimo tratto hai fatto <b>${dec(cn.ultimo, 1)} km/${cb[3]}</b>; con questo rifornimento arrivi a circa <b>${kmIt(cn.autonomia.fino)} km</b>.` : r.km ? "<br>Dal prossimo rifornimento (con i km) ti dico il consumo." : "<br>La prossima volta dimmi anche i km che segna, così calcolo il consumo."),
+      azioni: [{ t: "apri", hash: "#/c/" + ve.cartella, etichetta: `Apri ${ve.nome}` }] };
   }
   if (r.azione === "spesa") {
     const sp = await Rac.get("spese"); sp.voci = sp.voci || [];
