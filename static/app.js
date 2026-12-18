@@ -670,6 +670,7 @@ async function vistaHome() {
         <div class="sezione"><h2>La tua giornata</h2><a href="#/agenda">Calendario</a></div>
         ${htmlDueSettimane(tuttiApp)}
         <div class="cal-giorno h-giornata" id="h-giorno" aria-live="polite"></div>
+        <div id="h-vita"></div>
       </div>
       <div class="col">
         <div class="sezione"><h2>Le mie carte</h2><a href="#/carte">${carte.length ? "Tutte" : "Apri"}</a></div>
@@ -704,6 +705,7 @@ async function vistaHome() {
   $("#h-cal").onclick = (e) => { const b = e.target.closest("[data-g]"); if (b) cambia(b.dataset.g); };
   $("#h-giorno").onclick = (e) => toccoGiornata(e, { g: S.giornoHome, lista: perG[S.giornoHome] || [], cambia, dopo: render });
   disegnaGiorno();
+  disegnaVitaHome($("#h-vita")).catch(() => {});
   $("#h-carte").onclick = (e) => {
     if (e.target.closest("#h-nuova-carta")) return aggiungiCarta(null, render);
     const b = e.target.closest("[data-carta]"); if (b) mostraCarta(carte.find((c) => c.id === b.dataset.carta), render);
@@ -3166,7 +3168,8 @@ async function vistaDiarioMenu() {
       ${Object.entries(lista).filter(([, n]) => n).map(([t, n]) => `<a class="chip" href="#/diario/${t}/${t === "libro" ? "da leggere" : "da vedere"}">${n} ${t === "libro" ? (n === 1 ? "libro da leggere" : "libri da leggere") : t === "film" ? `film da vedere` : `seri${n === 1 ? "e" : "e"} da vedere`}</a>`).join("")}</div>` : ""}
     <div class="sezione"><h2>Studio e vita</h2></div>
     <div class="lista dm-lista diario-menu">${["esame", "compleanno", "acquisto"].map((k) => `<a class="voce dm-tile" href="#/diario/${k}"><div class="thumb">${svg(ICO_D[k])}</div>
-      <div class="corpo"><div class="tit">${TIPI_D[k].nome}</div><div class="sub">${esc(sotto[k])}</div></div><span class="dm-n">${di(k).length}</span><div class="dx">›</div></a>`).join("")}</div>`;
+      <div class="corpo"><div class="tit">${TIPI_D[k].nome}</div><div class="sub">${esc(sotto[k])}</div></div><span class="dm-n">${di(k).length}</span><div class="dx">›</div></a>`).join("")}</div>
+    ${htmlVitaDiario()}`;
   collegaDaFare($("#df"), di("dafare"), async (o) => { await vistaDiarioMenu(); if (o?.fuoco) $("#df-nuovo").focus(); });
 }
 
@@ -4107,6 +4110,14 @@ async function rispondi(testo) {
     const prof = await api("/api/profilo"); await api("/api/profilo", { method: "PUT", json: { ...prof, altezza: String(r.altezza) } });
     return { da: "scrigno", html: `📏 Altezza salvata: <b>${r.altezza} cm</b>.`, azioni: [{ t: "apri", hash: "#/palestra", etichetta: "🏋️ Palestra" }] };
   }
+  if (r.azione === "spesa") {
+    const sp = await Rac.get("spese"); sp.voci = sp.voci || [];
+    const voce = { id: nuovoId(), data: r.ieri ? piuGiorni(oggiIso(), -1) : oggiIso(), importo: Math.round(r.importo * 100) / 100, cat: r.cat, nota: r.nota };
+    sp.voci.push(voce); await Rac.set("spese", sp);
+    const tot = totaleMese(sp, await Rac.get("auto"), meseDi(oggiIso()));
+    return { da: "scrigno", html: `Segnato: <b>${euro(voce.importo)}</b>${voce.nota ? ` per ${esc(voce.nota.toLowerCase())}` : ""} (${catSpesa(voce.cat)[1]}).<br>A ${MESI_L[new Date().getMonth()]} hai speso <b>${euro(tot)}</b>${sp.budget ? ` su ${euro(sp.budget)} di budget` : ""}.`,
+      azioni: [{ t: "apri", hash: "#/vita/spese", etichetta: "Apri le spese" }] };
+  }
   if (r.azione === "acquisto") {
     const x = await api("/api/diario", { method: "POST", json: { tipo: "acquisto", titolo: r.nome, data: r.data, extra: { prezzo: r.prezzo, categoria: r.categoria } } });
     return { da: "scrigno", html: `🛒 Segnato: <b>${esc(x.titolo)}</b>, prezzo pagato <b>${euro(r.prezzo)}</b> (${CATEGORIE_ACQ[r.categoria] || ""}).<br>Quando lo vendi scrivimi <i>ho venduto ${esc(x.titolo.toLowerCase())} a …</i> e ti faccio il bilancio.`,
@@ -4273,7 +4284,7 @@ async function renderPagina() {
   $$(".velo, .visore").forEach((v) => v.remove());
   const h = decodeURIComponent(location.hash.slice(2));
   const [sez, arg] = [h.split("/")[0], h.split("/").slice(1).join("/")];
-  const tab = { "": "home", c: "cartelle", cerca: "cartelle", raccolta: "cartelle", scadenze: "cartelle", "da-smistare": "cartelle", password: "cartelle", io: "cartelle", palestra: "home", corsa: "home", corpo: "home", allenamento: "home", sessione: "home", carte: "home" }[sez] || sez;
+  const tab = { "": "home", c: "cartelle", cerca: "cartelle", raccolta: "cartelle", scadenze: "cartelle", "da-smistare": "cartelle", password: "cartelle", io: "cartelle", palestra: "home", corsa: "home", corpo: "home", vita: "diario", allenamento: "home", sessione: "home", carte: "home" }[sez] || sez;
   document.body.classList.toggle("in-chat", sez === "chat");
   $$("#tabbar a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
   scrollTo(0, 0);
@@ -4287,6 +4298,7 @@ async function renderPagina() {
     else if (sez === "agenda") await vistaAgenda();
     else if (sez === "password") await vistaPassword();
     else if (sez === "diario") await (arg ? vistaDiario(arg) : vistaDiarioMenu());
+    else if (sez === "vita") await vistaVita(arg);
     else if (sez === "io") await vistaIo();
     else if (sez === "palestra") await (arg ? vistaEsercizio(arg) : vistaPalestra());
     else if (sez === "corsa") await vistaCorsa(arg);
