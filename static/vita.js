@@ -55,7 +55,7 @@ const cartellaSalute = () => (S.cartelle || []).find((c) => c.padre == null && /
 const eVeicolo = (c) => !!c && !!cartellaMezzi() && c.padre === cartellaMezzi().id;
 async function vistaVita(arg) {
   const [sez, sotto] = String(arg || "").split("/");
-  if (sez === "studio") return vistaStudio();
+  if (sez === "studio") return location.replace("#/diario");   // lo Studio non c'è più
   if (sez === "spese" || sez === "abbonamenti") return vistaSpese(sotto);
   if (sez === "prestiti") return vistaPrestiti(sotto);
   if (sez === "viaggi") return sotto ? vistaViaggio(sotto) : vistaViaggi();
@@ -69,7 +69,6 @@ async function htmlStudioVita() {
   const [st, sp, au, pr, vi] = await Promise.all(["studio", "spese", "auto", "prestiti", "viaggi"].map((n) => Rac.get(n)));
   const oggi = oggiIso(), corso = studioInCorso(), m = minutiStudio(st, oggi, oggi), t = totaliPrestiti(pr);
   const righe = [
-    ["studio", "timer", "Studio", corso ? "Timer acceso" : m ? `Oggi ${durata(m)}` : "Timer e ore per ogni esame"],
     ["spese", "ripeti", "Abbonamenti", htmlRigheAbbonamenti(sp)],
     ["viaggi", "aereo", "Viaggi", (() => { const l = vi.viaggi || [], p = l.filter((x) => ["futuro", "ora"].includes(statoVg(x))).sort((a, b) => a.dal.localeCompare(b.dal))[0], n = l.filter((x) => statoVg(x) === "fatto").length;
       return [p ? `${p.dove} ${statoVg(p) === "ora" ? "adesso" : tra(giorniA(p.dal))}` : "", n ? `${n} fatt${n === 1 ? "o" : "i"}` : ""].filter(Boolean).join(" · ") || "Quelli fatti e quelli da fare"; })()],
@@ -80,11 +79,10 @@ async function htmlStudioVita() {
 /* in Home: il timer di studio se è acceso */
 async function disegnaVitaHome(el) {
   if (!el) return;
+  memo.set("studio-timer", null);
   // una volta al giorno sposto in avanti i rinnovi degli abbonamenti nel Calendario
   if (memo.get("abb-allineati") !== oggiIso()) { memo.set("abb-allineati", oggiIso()); allineaAbbonamenti().catch(() => {}); }
-  const corso = studioInCorso();
-  el.innerHTML = corso ? `<a class="studio-pill" href="#/vita/studio">${svg("timer")}<span>Stai studiando${corso.materia ? ` ${esc(corso.materia)}` : ""}</span><b data-timer-home>${orologio(secondiStudio(corso))}</b></a>` : "";
-  if (corso) { clearInterval(disegnaVitaHome.t); disegnaVitaHome.t = setInterval(() => { const x = $("[data-timer-home]"); const c = studioInCorso(); if (!x || !c) return clearInterval(disegnaVitaHome.t); x.textContent = orologio(secondiStudio(c)); }, 1000); }
+  el.innerHTML = "";
 }
 
 /* ================================================================== STUDIO */
