@@ -3333,7 +3333,7 @@ async function vistaEsami() {
   const ricarica = () => vistaEsami();
   app.onclick = (ev) => {
     const v = ev.target.closest("[data-dv]");
-    if (v) return modificaEsame(lista.find((x) => x.id === +v.dataset.dv), ricarica);
+    if (v) { const x = lista.find((y) => y.id === +v.dataset.dv); return x.extra?.moduli?.length ? schedaEsame(x, ricarica) : modificaEsame(x, ricarica); }
     if (ev.target.closest("#es-nuovo-da-fare")) return modificaEsame({ tipo: "esame", data: null, extra: { voto: null, cfu: 6 } }, ricarica);
     if (ev.target.closest("#lb-obiettivo")) {
       return chiedi("Quanti crediti servono per la laurea?", String(ob), { tipo: "number", aiuto: "Di solito 180 per la triennale, 120 per la magistrale, 300 o 360 per il ciclo unico." })
@@ -3383,6 +3383,58 @@ async function esameNelCalendario(titolo, extra, data, vecchioExtra = {}) {
   for (const id of new Set([...appDiEsame(vecchioExtra), ...appDiEsame(extra)])) if (!usati.has(id) && perId.has(id)) await api(`/api/appuntamenti/${id}`, { method: "DELETE" });
   for (const pz of pezziEsame(titolo, extra, data)) if (pz.ref.app && !usati.has(pz.ref.app)) delete pz.ref.app;
   return daAprire;
+}
+/* scheda di un esame a moduli: si legge a colpo d'occhio, e ogni parziale si aggiorna con un tocco */
+function schedaEsame(x, dopo) {
+  const e = x.extra || {}, c = esameCalcolato(e), oggi = oggiIso();
+  const pezzi = pezziEsame(x.titolo, e, null).filter((q) => !q.fatto && q.data && q.data >= oggi).sort((a, b) => (a.data + (a.ora || "")).localeCompare(b.data + (b.ora || "")));
+  const prossimo = pezzi[0];
+  const fatte = c.foglie.filter((q) => q.voto), media = fatte.length ? fatte.reduce((t, q) => t + q.voto * q.cfu, 0) / fatte.reduce((t, q) => t + q.cfu, 0) : null;
+  const quando = (q) => (q.data ? `${giorniA(q.data) === 0 ? "oggi" : giorniA(q.data) === 1 ? "domani" : `${+q.data.slice(8)} ${MESI[+q.data.slice(5, 7) - 1]}${q.data.slice(0, 4) !== oggi.slice(0, 4) ? " " + q.data.slice(0, 4) : ""}`}${q.ora ? ` · ${q.ora}` : ""}` : "data da fissare");
+  const riga = (q, nome, k) => `<button type="button" class="pz-riga ${q.voto ? "fatto" : prossimo?.ref === q ? "prossimo" : ""}" data-pz="${k}">
+      <span class="pz-punto">${q.voto ? svg("spunta") : ""}</span>
+      <span class="pz-nome"><b>${esc(nome)}</b><small>${q.cfu} CFU${q.voto ? "" : ` · ${quando(q)}`}</small></span>
+      ${q.voto ? `<span class="pz-esito">${q.lode ? "30L" : q.voto}</span>` : `<span class="pz-dafare">${q.data && giorniA(q.data) < 0 ? "passato?" : "da fare"}</span>`}</button>`;
+  const v = foglio(`<h3>${esc(x.titolo)} ${xBtn}</h3>
+    <div class="es-scheda-testa">
+      <div class="est-cerchio" style="--p:${Math.round((c.cfuFatti / c.cfu) * 100)}"><b>${c.completo ? (c.lode ? "30L" : dec(c.voto, Number.isInteger(c.voto) ? 0 : 1)) : `${c.cfuFatti}/${c.cfu}`}</b><small>${c.completo ? "voto finale" : "CFU fatti"}</small></div>
+      <div class="est-info"><div><small>Crediti</small><b>${c.cfu} CFU</b></div><div><small>${c.completo ? "Parziali" : "Media finora"}</small><b>${c.completo ? `${c.totali} su ${c.totali}` : media ? dec(media, 1) : "—"}</b></div>
+        <div class="est-pross"><small>Prossimo</small><b>${prossimo ? `${esc(prossimo.nome.split(" · ").slice(1).join(" · "))}` : c.completo ? "Esame finito" : "nessuna data"}</b>${prossimo ? `<em>${quando(prossimo)}</em>` : ""}</div></div></div>
+    ${c.completo ? "" : `<p class="small muted" style="margin:0 4px 12px">Entra nella media e nei crediti quando hai fatto tutti i ${c.cfu} CFU. Tocca un parziale per mettere voto, data e ora.</p>`}
+    ${e.moduli.map((m, i) => `<div class="pz-modulo"><div class="pz-mod-testa"><b>${esc(m.nome)}</b><span>${m.cfu} CFU${m.parti?.length ? ` · ${m.parti.filter((q) => q.voto).length}/${m.parti.length} parti` : ""}</span>${m.voto ? `<em>${m.lode ? "30L" : dec(m.voto, Number.isInteger(m.voto) ? 0 : 1)}</em>` : ""}</div>
+      ${m.parti?.length ? m.parti.map((q, j) => riga(q, q.nome, `${i}:${j}`)).join("") : riga(m, "Esame del modulo", `${i}`)}</div>`).join("")}
+    <button type="button" class="btn sec block" id="es-modifica" style="margin-top:14px">Modifica moduli, parti e crediti</button>`);
+  $("#es-modifica", v).onclick = () => { v.chiudi(); modificaEsame(x, dopo); };
+  v.onclick = (ev) => {
+    const b = ev.target.closest("[data-pz]"); if (!b) return;
+    const [i, j] = b.dataset.pz.split(":").map(Number), m = e.moduli[i], q = j == null ? m : m.parti[j];
+    v.chiudi(); parzialeVeloce(x, q, j == null ? m.nome : `${m.nome} · ${q.nome}`, dopo);
+  };
+}
+/* un parziale: voto, data e ora (e il Calendario si aggiorna) */
+function parzialeVeloce(x, q, nome, dopo) {
+  let voto = votoA(q);
+  const v = foglio(`<h3>${esc(nome)} ${xBtn}</h3><form id="fpz">
+    <div class="campo"><span>Voto</span><div class="voti" id="pz-voti">${VOTI.map((s) => `<button type="button" data-voto="${s}" class="${s === "" ? "da-fare" : s === "30L" ? "lode" : ""}">${s === "" ? "Da fare" : s === "30L" ? "30 L" : s}</button>`).join("")}</div></div>
+    <div class="riga"><label class="campo"><span>Data</span><input type="date" name="data" value="${esc(q.data || "")}"></label><label class="campo"><span>Ora</span><input type="time" name="ora" value="${esc(q.ora || "")}"></label></div>
+    <p class="small muted" style="margin:-4px 4px 12px">Con la data (e l'esame ancora da fare) lo metto nel Calendario${calAutomatico() ? " e sull'iPhone" : ""}.</p>
+    <button class="btn block">Salva</button></form>`);
+  const disegna = () => $$("#pz-voti button", v).forEach((b) => b.classList.toggle("on", b.dataset.voto === voto));
+  $("#pz-voti", v).onclick = (ev) => { const b = ev.target.closest("[data-voto]"); if (b) { voto = b.dataset.voto; disegna(); } };
+  disegna();
+  $("#fpz", v).onsubmit = async (ev) => {
+    ev.preventDefault(); const f = ev.target, vecchio = structuredClone(x.extra);
+    Object.assign(q, votoDa(voto), { data: f.data.value || null, ora: f.ora.value || null });
+    try {
+      const daAprire = await esameNelCalendario(x.titolo, x.extra, null, vecchio);
+      await api(`/api/diario/${x.id}`, { method: "PUT", json: { ...x, extra: x.extra } });
+      v.chiudi(); toast(voto ? `${nome}: ${voto === "30L" ? "30 e lode" : voto}` : "Salvato");
+      if (daAprire.length && fileCalAuto()) setTimeout(() => apriIcs(daAprire.length === 1 ? daAprire[0] : daAprire), 500);
+      const nuovo = (await api("/api/diario?tipo=esame", { fresco: true })).find((y) => y.id === x.id);
+      if (dopo) await dopo();
+      if (nuovo) schedaEsame(nuovo, dopo);
+    } catch (err) { toast("⚠️ " + err.message); }
+  };
 }
 function modificaEsame(x, dopo) {
   const e = x.extra || {};
@@ -3446,11 +3498,13 @@ function modificaEsame(x, dopo) {
           <div class="riga"><input type="text" data-p="nome" value="${esc(q.nome || `Parte ${j + 1}`)}" aria-label="Nome della parte">
             <label class="mini-cfu"><input type="number" data-p="cfu" inputmode="numeric" min="1" max="30" value="${q.cfu || 2}" aria-label="Crediti della parte"><small>CFU</small></label>
             ${m.parti.length > 1 ? `<button type="button" class="mod-x" data-togli-parte="${i}:${j}" aria-label="Togli ${esc(q.nome || "parte")}">✕</button>` : ""}</div>
-          <div class="riga"><select data-p="voto" aria-label="Voto">${opz(votoA(q))}</select></div>
-          <div class="riga quando-pezzo"><input type="date" data-p="data" value="${esc(q.data || "")}" aria-label="Data della ${esc(q.nome || "parte")}"><input type="time" data-p="ora" value="${esc(q.ora || "")}" aria-label="Ora della ${esc(q.nome || "parte")}"></div></div>`).join("")}
+          <div class="pz-campi"><label class="pz-voto"><small>Voto</small><select data-p="voto" aria-label="Voto">${opz(votoA(q))}</select></label>
+            <label><small>Data</small><input type="date" data-p="data" value="${esc(q.data || "")}" aria-label="Data della ${esc(q.nome || "parte")}"></label>
+            <label><small>Ora</small><input type="time" data-p="ora" value="${esc(q.ora || "")}" aria-label="Ora della ${esc(q.nome || "parte")}"></label></div></div>`).join("")}
         <div class="mod-azioni"><button type="button" class="link-btn" data-agg-parte="${i}">＋ Aggiungi parte</button><button type="button" class="link-btn" data-unisci="${i}">Non dividere</button></div></div>`
-      : `<div class="riga"><select data-k="voto" aria-label="Voto del modulo">${opz(votoA(m))}</select></div>
-        <div class="riga quando-pezzo"><input type="date" data-k="data" value="${esc(m.data || "")}" aria-label="Data del modulo"><input type="time" data-k="ora" value="${esc(m.ora || "")}" aria-label="Ora del modulo"></div>
+      : `<div class="pz-campi"><label class="pz-voto"><small>Voto</small><select data-k="voto" aria-label="Voto del modulo">${opz(votoA(m))}</select></label>
+          <label><small>Data</small><input type="date" data-k="data" value="${esc(m.data || "")}" aria-label="Data del modulo"></label>
+          <label><small>Ora</small><input type="time" data-k="ora" value="${esc(m.ora || "")}" aria-label="Ora del modulo"></label></div>
         <button type="button" class="link-btn dividi" data-dividi="${i}">Dividi in parti</button>`}
       <div class="mod-voto"></div></div>`).join("");
     totale();
@@ -4290,6 +4344,23 @@ function mostraAccesso() {
 /* ------------------------------------------------------------------ navigazione */
 /* Passaggio animato tra le pagine (View Transitions, dove il browser le supporta) */
 function render() { return renderPagina(); }
+/* la freccia ‹ in alto: se porta alla pagina da cui arrivi, torna indietro nella cronologia (e ritrovi il punto in cui eri) */
+document.addEventListener("click", (e) => {
+  const a = e.target.closest(".top a.iconbtn[href^='#']"); if (!a || !S.pila || S.pila.length < 2) return;
+  const prec = S.pila[S.pila.length - 2], norm = (h) => decodeURIComponent(h || "#/").replace(/^#\/?$/, "#/");
+  if (norm(prec.h) === norm(a.getAttribute("href"))) {
+    e.preventDefault(); const meta = a.getAttribute("href"); history.back();
+    // se la cronologia non era quella che pensavo, ci vado comunque
+    setTimeout(() => { if (norm(location.hash) !== norm(meta)) location.hash = meta; }, 400);
+  }
+});
+/* posizione di scorrimento di ogni voce della cronologia (resta anche se l'app si ricarica) */
+const posizioni = () => { try { return JSON.parse(sessionStorage.getItem("posizioni") || "{}"); } catch { return {}; } };
+let tPos;
+addEventListener("scroll", () => {
+  clearTimeout(tPos);
+  tPos = setTimeout(() => { if (!S.voce || $(".velo")) return; const p = posizioni(); p[S.voce] = Math.round(scrollY); const k = Object.keys(p); if (k.length > 80) delete p[k[0]]; try { sessionStorage.setItem("posizioni", JSON.stringify(p)); } catch {} }, 120);
+}, { passive: true });
 async function renderPagina() {
   if (!S.stato?.accesso) return;
   $("#tabbar").hidden = false;
@@ -4299,7 +4370,14 @@ async function renderPagina() {
   const tab = { "": "home", c: "cartelle", cerca: "cartelle", raccolta: "cartelle", scadenze: "cartelle", "da-smistare": "cartelle", password: "cartelle", io: "cartelle", palestra: "home", corsa: "home", corpo: "home", vita: "diario", allenamento: "home", sessione: "home", carte: "home" }[sez] || sez;
   document.body.classList.toggle("in-chat", sez === "chat");
   $$("#tabbar a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
-  scrollTo(0, 0);
+  // ogni voce della cronologia ha la sua chiave: tornando indietro si ritrova la posizione di prima
+  if (!history.state?.k) history.replaceState({ ...(history.state || {}), k: Date.now().toString(36) + Math.random().toString(36).slice(2, 5) }, "");
+  const chiaveVoce = history.state.k, pos = posizioni()[chiaveVoce];
+  // la pila delle pagine visitate: serve alla freccia ‹ per tornare indietro davvero (alla posizione di prima)
+  { const pila = S.pila || (S.pila = JSON.parse(sessionStorage.getItem("pila") || "[]")); const i = pila.findIndex((x) => x.k === chiaveVoce);
+    if (i >= 0) pila.splice(i + 1); else pila.push({ k: chiaveVoce, h: location.hash || "#/" });
+    if (pila.length > 60) pila.splice(0, pila.length - 60); try { sessionStorage.setItem("pila", JSON.stringify(pila)); } catch {} }
+  S.voce = null; scrollTo(0, 0); S.voce = chiaveVoce;
   app.oninput = app.onclick = null;
   document.body.classList.toggle("in-sessione", sez === "sessione");
   if (sez !== "sessione") { clearInterval(timerSess); clearInterval(timerRec); $(".sess-recupero")?.remove(); }
@@ -4325,6 +4403,7 @@ async function renderPagina() {
     else if (sez === "cerca") await vistaElenco("Risultati", `per “${esc(arg)}”`, "/api/documenti?cerca=" + encodeURIComponent(arg));
     else if (sez === "raccolta") await vistaElenco(RACCOLTE[arg] || esc(arg), "Da tutte le cartelle", "/api/documenti?raccolta=" + encodeURIComponent(arg));
     else await vistaHome();
+    if (pos && S.voce === chiaveVoce) { scrollTo(0, pos); requestAnimationFrame(() => S.voce === chiaveVoce && scrollTo(0, pos)); setTimeout(() => S.voce === chiaveVoce && Math.abs(scrollY - pos) > 40 && scrollTo(0, pos), 350); }
   } catch (e) {
     console.error(e);
     if (S.stato?.accesso) app.innerHTML = `<div class="vuoto"><span class="big">⚠️</span>${esc(e.message)}<br><br><button class="btn" onclick="render()">Riprova</button></div>`;

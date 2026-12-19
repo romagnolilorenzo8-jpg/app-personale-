@@ -56,7 +56,7 @@ const eVeicolo = (c) => !!c && !!cartellaMezzi() && c.padre === cartellaMezzi().
 async function vistaVita(arg) {
   const [sez, sotto] = String(arg || "").split("/");
   if (sez === "studio") return vistaStudio();
-  if (sez === "spese" || sez === "abbonamenti") return vistaSpese();
+  if (sez === "spese" || sez === "abbonamenti") return vistaSpese(sotto);
   if (sez === "prestiti") return vistaPrestiti(sotto);
   if (sez === "viaggi") return sotto ? vistaViaggio(sotto) : vistaViaggi();
   // le vecchie sezioni ora vivono nelle cartelle
@@ -80,6 +80,8 @@ async function htmlStudioVita() {
 /* in Home: il timer di studio se è acceso */
 async function disegnaVitaHome(el) {
   if (!el) return;
+  // una volta al giorno sposto in avanti i rinnovi degli abbonamenti nel Calendario
+  if (memo.get("abb-allineati") !== oggiIso()) { memo.set("abb-allineati", oggiIso()); allineaAbbonamenti().catch(() => {}); }
   const corso = studioInCorso();
   el.innerHTML = corso ? `<a class="studio-pill" href="#/vita/studio">${svg("timer")}<span>Stai studiando${corso.materia ? ` ${esc(corso.materia)}` : ""}</span><b data-timer-home>${orologio(secondiStudio(corso))}</b></a>` : "";
   if (corso) { clearInterval(disegnaVitaHome.t); disegnaVitaHome.t = setInterval(() => { const x = $("[data-timer-home]"); const c = studioInCorso(); if (!x || !c) return clearInterval(disegnaVitaHome.t); x.textContent = orologio(secondiStudio(c)); }, 1000); }
@@ -164,92 +166,182 @@ function sessioneManuale(aperti, s) {
   $("#sm-del", v) && ($("#sm-del", v).onclick = async () => { const st = await Rac.get("studio"); st.sessioni = (st.sessioni || []).filter((y) => y.id !== s.id); await Rac.set("studio", st); v.chiudi(); vistaStudio(); });
 }
 
-/* ================================================================== ABBONAMENTI: quando hai pagato, quanto dura, quando scade */
-const DURATE_ABB = [[1, "1 mese"], [3, "3 mesi"], [6, "6 mesi"], [12, "1 anno"]];
-const testoDurata = (m) => (m === 12 ? "1 anno" : m === 24 ? "2 anni" : m === 1 ? "1 mese" : `${m} mesi`);
-/* abbonamenti nel formato nuovo (dal, al, mesi); quelli vecchi (prossimo rinnovo) vengono convertiti */
-function listaAbbonamenti(sp) {
-  return (sp.abbonamenti || []).map((a) => {
-    if (a.al || !a.prossimo) return a;
-    const mesi = a.ogni === "anno" ? 12 : 1;
-    return { ...a, al: a.prossimo, dal: piuMesi(a.prossimo, -mesi), mesi };
-  });
+/* ================================================================== ABBONAMENTI: si rinnovano da soli, con piani e storico
+   Un abbonamento ha uno o più piani (dal, prezzo, ogni quanti mesi): cambiare piano aggiunge un piano nuovo.
+   I rinnovi si calcolano dalla data del piano: non serve rimettere niente ogni mese. Disdetto = fine. */
+const CICLI_ABB = [[1, "Mensile", "al mese"], [3, "Trimestrale", "ogni 3 mesi"], [6, "Semestrale", "ogni 6 mesi"], [12, "Annuale", "all'anno"]];
+const nomeCiclo = (m) => (CICLI_ABB.find((c) => c[0] === m) || [m, `Ogni ${m} mesi`, `ogni ${m} mesi`]);
+/* dai vecchi formati (prossimo rinnovo / dal-al) a quello con i piani */
+function normAbb(a) {
+  if (a.piani?.length) return a;
+  if (a.dal || a.al) {
+    const mesi = a.mesi || 1, storici = (a.storico || []).filter((p) => p.dal).map((p) => ({ dal: p.dal, prezzo: p.importo ?? a.importo, mesi }));
+    return { id: a.id, nome: a.nome, app: a.app, avviso: a.avviso ?? null, piani: [...storici, { dal: a.dal || piuMesi(a.al, -mesi), prezzo: a.importo, mesi }].sort((x, y) => x.dal.localeCompare(y.dal)) };
+  }
+  const mesi = a.ogni === "anno" ? 12 : 1;
+  return { id: a.id, nome: a.nome, app: a.app, avviso: a.avviso ?? null, piani: [{ dal: a.prossimo ? piuMesi(a.prossimo, -mesi) : oggiIso(), prezzo: a.importo, mesi }] };
 }
-const datiScadenza = (a) => ({ titolo: `${a.nome} scade · ${euro(a.importo)}`, inizio: a.al, categoria: "personale", icona: "🔁", avviso: a.avviso ?? null,
-  note: `Abbonamento ${a.nome}: ${euro(a.importo)} pagati il ${dataIt(a.dal)}, dal ${dataIt(a.dal)} al ${dataIt(a.al)}.` });
-const costoAlMese = (a) => (a.mesi ? a.importo / a.mesi : a.dal && a.al ? (a.importo * 30.4) / Math.max(1, (new Date(a.al) - new Date(a.dal)) / 864e5) : a.importo);
+const listaAbbonamenti = (sp) => (sp.abbonamenti || []).map(normAbb);
+const pianoOggi = (a, g = oggiIso()) => a.piani.filter((p) => p.dal <= g).slice(-1)[0] || a.piani[0];
+const inizioAbb = (a) => a.piani[0].dal;
+const attivoAbb = (a) => !a.fine || a.fine >= oggiIso();
+/* tutti i pagamenti dall'inizio a oggi: ogni piano rinnova a partire dalla sua data, fino al piano dopo (o alla disdetta) */
+function pagamentiAbb(a, fino = oggiIso()) {
+  const out = [];
+  a.piani.forEach((p, i) => {
+    const stop = [a.piani[i + 1]?.dal, a.fine ? piuGiorni(a.fine, 1) : null, piuGiorni(fino, 1)].filter(Boolean).sort()[0];
+    for (let k = 0, d = p.dal; d < stop && k < 600; k++, d = piuMesi(p.dal, p.mesi * k)) out.push({ data: d, prezzo: p.prezzo, mesi: p.mesi });
+  });
+  return out;
+}
+function prossimoRinnovo(a) {
+  if (!attivoAbb(a)) return null;
+  const oggi = oggiIso(), inizi = new Set(a.piani.map((q) => q.dal));
+  // il primo pagamento da oggi in poi (col prezzo del piano valido in quel giorno); quello appena fatto oggi non conta
+  const x = pagamentiAbb(a, piuGiorni(oggi, 800)).find((q) => q.data > oggi || (q.data === oggi && !inizi.has(q.data)));
+  return x ? { data: x.data, prezzo: x.prezzo, oggi: x.data === oggi } : null;
+}
+const alMese = (a) => { const p = pianoOggi(a); return p.prezzo / p.mesi; };
+const datiRinnovoAbb = (a, r) => ({ titolo: `Rinnovo ${a.nome} · ${euro(r.prezzo)}`, inizio: r.data, categoria: "personale", icona: "🔁", avviso: a.avviso ?? null,
+  note: `Abbonamento ${a.nome}: ${euro(r.prezzo)} ${nomeCiclo(pianoOggi(a, r.data).mesi)[2]}. Attivo dal ${dataIt(inizioAbb(a))}.` });
+/* tiene l'appuntamento del prossimo rinnovo sempre alla data giusta (anche dopo che un rinnovo è passato) */
+async function allineaAbbonamenti() {
+  const sp = await Rac.get("spese"); let cambiato = false;
+  const l = listaAbbonamenti(sp);
+  for (const a of l) {
+    const r = prossimoRinnovo(a), vecchioApp = a.app;
+    const atteso = r ? `${r.data}|${r.prezzo}` : "";
+    if ((a._cal || "") !== atteso || (r && !a.app)) { await collegaCalendario(a, r ? datiRinnovoAbb(a, r) : null); a._cal = atteso; cambiato = true; }
+    if (a.app !== vecchioApp) cambiato = true;
+  }
+  if (cambiato || (sp.abbonamenti || []).some((x) => !x.piani)) { sp.abbonamenti = l; await Rac.set("spese", sp); }
+  return l;
+}
+/* per l'iPhone: un evento che si ripete a ogni rinnovo (così non va rimesso ogni mese) */
+function icsAbbonamento(a) {
+  const r = prossimoRinnovo(a); if (!r) return;
+  const p = a.piani[a.piani.length - 1], e = (s) => String(s || "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
+  const d = r.data.replace(/-/g, ""), dopo = piuGiorni(r.data, 1).replace(/-/g, ""), stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
+  const righe = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//LifeApp//IT", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "BEGIN:VEVENT", `UID:abbonamento-${a.id}@lifeapp`, `DTSTAMP:${stamp}`,
+    `SUMMARY:${e(`Rinnovo ${a.nome} · ${euro(p.prezzo)}`)}`, `DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${dopo}`, `RRULE:FREQ=MONTHLY;INTERVAL=${p.mesi}${a.fine ? `;UNTIL=${a.fine.replace(/-/g, "")}` : ""}`,
+    `DESCRIPTION:${e(`Abbonamento ${a.nome}, attivo dal ${dataIt(inizioAbb(a))}`)}`];
+  if (a.avviso != null) righe.push("BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${e(a.nome)}`, a.avviso >= 0 ? `TRIGGER:-PT${a.avviso}M` : `TRIGGER:PT${-a.avviso}M`, "END:VALARM");
+  righe.push("END:VEVENT", "END:VCALENDAR");
+  location.href = URL.createObjectURL(new Blob([righe.join("\r\n") + "\r\n"], { type: "text/calendar" }));
+}
+const versoIphoneAbb = (a) => { if (fileCalAuto()) setTimeout(() => icsAbbonamento(a), 450); };
 function htmlRigheAbbonamenti(sp) {
-  const l = listaAbbonamenti(sp), attivi = l.filter((a) => a.al && a.al >= oggiIso());
-  return attivi.length ? `${attivi.length} attiv${attivi.length === 1 ? "o" : "i"} · ${euro(attivi.reduce((t, a) => t + costoAlMese(a), 0))} al mese` : "Quelli attivi e quando scadono";
+  const att = listaAbbonamenti(sp).filter(attivoAbb);
+  return att.length ? `${att.length} attiv${att.length === 1 ? "o" : "i"} · ${euro(att.reduce((t, a) => t + alMese(a), 0))} al mese` : "Netflix, Spotify, iCloud…";
 }
-async function vistaSpese() {
-  const sp = await Rac.get("spese"), oggi = oggiIso();
-  const l = listaAbbonamenti(sp).sort((a, b) => (a.al || "9").localeCompare(b.al || "9"));
-  const attivi = l.filter((a) => a.al && a.al >= oggi), scaduti = l.filter((a) => !a.al || a.al < oggi).sort((a, b) => (b.al || "").localeCompare(a.al || ""));
-  const mese = attivi.reduce((t, a) => t + costoAlMese(a), 0);
-  const card = (a) => {
-    const tot = Math.max(1, giorniA(a.al) - giorniA(a.dal)), passati = Math.min(tot, Math.max(0, -giorniA(a.dal))), g = giorniA(a.al), st = statoData(a.al);
-    return `<button type="button" class="abb-card ${st}" data-abb="${a.id}">
-      <div class="abb-alto"><div><b>${esc(a.nome)}</b><small>${euro(a.importo)}${a.mesi ? ` ogni ${a.mesi === 1 ? "mese" : a.mesi === 12 ? "anno" : testoDurata(a.mesi)}` : ""}</small></div><span class="abb-scad"><em>${g === 0 ? "oggi" : g === 1 ? "domani" : g}</em>${g > 1 ? "giorni" : ""}</span></div>
-      <div class="abb-barra"><i style="width:${Math.round((passati / tot) * 100)}%"></i></div>
-      <div class="abb-date"><span>Pagato il ${dataIt(a.dal)}</span><span>Scade il ${dataIt(a.al)}</span></div></button>`;
-  };
-  app.innerHTML = `${testa("Abbonamenti", attivi.length ? `${attivi.length} attiv${attivi.length === 1 ? "o" : "i"}` : "Quelli attivi e quando scadono")}
+async function vistaSpese(id) {
+  if (id) return vistaAbbonamento(id);
+  const l = await allineaAbbonamenti(), oggi = oggiIso();
+  const att = l.filter(attivoAbb).map((a) => ({ a, r: prossimoRinnovo(a), p: pianoOggi(a) })).sort((x, y) => (x.r?.data || "9").localeCompare(y.r?.data || "9"));
+  const disd = l.filter((a) => !attivoAbb(a));
+  const mese = att.reduce((t, x) => t + alMese(x.a), 0);
+  const quest = att.filter((x) => x.r && meseDi(x.r.data) === meseDi(oggi));
+  app.innerHTML = `${testa("Abbonamenti", att.length ? `${att.length} attiv${att.length === 1 ? "o" : "i"}` : "Si rinnovano da soli")}
+    ${att.length ? `<section class="hero abb-hero"><div class="hm">Paghi in media</div><div class="abb-mese">${euro(mese)}<small>al mese</small></div>
+      <div class="abb-hero-righe"><span>${euro(mese * 12)} all'anno</span><span>${quest.length ? `${euro(quest.reduce((t, x) => t + x.r.prezzo, 0))} ancora a ${MESI_L[new Date().getMonth()]}` : `niente altro a ${MESI_L[new Date().getMonth()]}`}</span></div></section>` : ""}
     <button type="button" class="btn block vg-aggiungi" id="abb-nuovo">${svg("piu")} Aggiungi un abbonamento</button>
-    ${attivi.length ? `<div class="abb-tot"><span>Ti costano <b>${euro(mese)}</b> al mese</span><span><b>${euro(mese * 12)}</b> all'anno</span></div>
-      <div class="abb-lista">${attivi.map(card).join("")}</div>`
-      : `<div class="consumo-vuoto"><b>Come funziona</b><p>Aggiungi Netflix, Spotify, la palestra…: scrivi quando hai pagato, quanto e per quanto tempo. La scadenza va nel Calendario con il prezzo, così sai quando rinnovare.</p></div>`}
-    ${scaduti.length ? `<div class="sezione"><h2>Scaduti</h2></div><div class="lista">${scaduti.map((a) => `<div class="voce spento" data-abb="${a.id}"><div class="thumb ic">${svg("ripeti")}</div><div class="corpo"><div class="tit">${esc(a.nome)}</div><div class="sub">${euro(a.importo)} · scaduto il ${dataIt(a.al)}</div></div><button type="button" class="chip" data-rinnova="${a.id}">Rinnova</button></div>`).join("")}</div>` : ""}`;
-  $("#abb-nuovo").onclick = () => modificaAbbonamento({}, vistaSpese);
-  app.onclick = (e) => {
-    const r = e.target.closest("[data-rinnova]"); if (r) { e.stopPropagation(); return rinnovaAbbonamento(l.find((a) => a.id === r.dataset.rinnova)); }
-    const a = e.target.closest("[data-abb]"); if (a) modificaAbbonamento(l.find((x) => x.id === a.dataset.abb), vistaSpese);
-  };
+    ${att.length ? `<div class="sezione"><h2>Prossimi rinnovi</h2></div><div class="lista abb-elenco">${att.map(({ a, r, p }) => { const g = r ? giorniA(r.data) : null;
+      return `<a class="voce abb-voce" href="#/vita/spese/${a.id}"><div class="abb-iniz" style="--c:${coloreTitolo(a.nome)}">${esc(a.nome.slice(0, 1).toUpperCase())}</div>
+        <div class="corpo"><div class="tit">${esc(a.nome)}</div><div class="sub">${euro(p.prezzo)} ${nomeCiclo(p.mesi)[2]}${a.fine ? ` · finisce il ${dataIt(a.fine)}` : ""}</div></div>
+        <div class="abb-quando ${g != null && g <= 3 ? "presto" : ""}"><b>${r ? (g === 0 ? "oggi" : g === 1 ? "domani" : `${+r.data.slice(8)} ${MESI[+r.data.slice(5, 7) - 1]}`) : "—"}</b><small>${r ? (g > 1 ? `tra ${g} giorni` : "rinnovo") : "scaduto"}</small></div></a>`; }).join("")}</div>`
+      : `<div class="consumo-vuoto"><b>Come funziona</b><p>Aggiungi iCloud, Netflix, Spotify, la palestra…: scrivi da quando paghi, quanto e ogni quanto. Poi si rinnova da solo: il prossimo rinnovo è sempre nel Calendario, e se cambi piano resta lo storico.</p></div>`}
+    ${disd.length ? `<div class="sezione"><h2>Disdetti</h2></div><div class="lista">${disd.map((a) => `<a class="voce spento" href="#/vita/spese/${a.id}"><div class="abb-iniz" style="--c:#7c828c">${esc(a.nome.slice(0, 1).toUpperCase())}</div><div class="corpo"><div class="tit">${esc(a.nome)}</div><div class="sub">dal ${dataIt(inizioAbb(a))} al ${dataIt(a.fine)}</div></div><div class="dx">›</div></a>`).join("")}</div>` : ""}`;
+  $("#abb-nuovo").onclick = () => nuovoAbbonamento();
 }
-/* rinnovo: nuovo periodo che parte da oggi (o dalla scadenza, se non è ancora passata), stessa durata e prezzo */
-function rinnovaAbbonamento(a) {
-  const dal = a.al && a.al >= oggiIso() ? a.al : oggiIso();
-  modificaAbbonamento({ ...a, dalVecchio: a.dal, dal, al: a.mesi ? piuMesi(dal, a.mesi) : null, rinnovo: true }, vistaSpese);
-}
-function modificaAbbonamento(a, dopo) {
-  const nuovo = !a.id; let mesi = a.mesi ?? (nuovo ? 1 : null);
-  const v = foglio(`<h3>${nuovo ? "Nuovo abbonamento" : a.rinnovo ? `Rinnovo ${esc(a.nome)}` : esc(a.nome)} ${xBtn}</h3><form id="fabb">
-    <label class="campo"><span>Cosa</span><input type="text" name="nome" value="${esc(a.nome || "")}" placeholder="Es. Netflix" required autocomplete="off"></label>
-    ${nuovo ? `<div class="ap-chips" id="abb-es" style="margin:-4px 0 12px">${["Netflix", "Spotify", "Disney+", "Amazon Prime", "DAZN", "Palestra", "Telefono", "iCloud"].map((t) => `<button type="button" class="chip" data-n="${t}">${t}</button>`).join("")}</div>` : ""}
-    <div class="riga"><label class="campo"><span>Quanto hai pagato (€)</span><input type="text" name="importo" inputmode="decimal" value="${a.importo != null ? String(a.importo).replace(".", ",") : ""}" placeholder="12,99" required></label>
-      <label class="campo"><span>Pagato il</span><input type="date" name="dal" value="${esc(a.dal || oggiIso())}"></label></div>
-    <div class="campo"><span>Quanto dura</span><div class="ap-chips" id="abb-dur">${DURATE_ABB.map(([m, t]) => `<button type="button" class="chip" data-m="${m}">${t}</button>`).join("")}<button type="button" class="chip" data-m="">Fino al…</button></div></div>
-    <label class="campo"><span>Scade il</span><input type="date" name="al" value="${esc(a.al || "")}"></label>
-    ${avvisiChips(a.avviso)}
-    <p class="small muted" style="margin:-4px 4px 12px">La scadenza va nel Calendario con il prezzo${calAutomatico() ? " e ti apro l'evento per l'iPhone" : ""}.</p>
-    <button class="btn block">Salva</button>
-    ${nuovo || a.rinnovo ? "" : `<button type="button" class="btn sec block" id="abb-rinnova" style="margin-top:8px">Ho rinnovato: nuovo periodo</button><button type="button" class="btn danger block" id="abb-del" style="margin-top:8px">Elimina abbonamento</button>`}</form>`);
-  const f = $("#fabb", v), avv = leggiAvvisi(v);
-  const disegna = () => $$("#abb-dur [data-m]", v).forEach((b) => b.classList.toggle("on", String(mesi ?? "") === b.dataset.m));
-  const ricalcola = () => { if (mesi && f.dal.value) f.al.value = piuMesi(f.dal.value, mesi); };
-  $("#abb-dur", v).onclick = (e) => { const b = e.target.closest("[data-m]"); if (!b) return; mesi = b.dataset.m ? +b.dataset.m : null; disegna(); if (mesi) ricalcola(); else f.al.focus(); };
-  f.dal.oninput = ricalcola;
-  f.al.oninput = () => { if (mesi && f.al.value !== piuMesi(f.dal.value, mesi)) { mesi = null; disegna(); } };
-  $("#abb-es", v) && ($("#abb-es", v).onclick = (e) => { const b = e.target.closest("[data-n]"); if (b) { f.nome.value = b.dataset.n; f.importo.focus(); } });
-  disegna(); if (!f.al.value) ricalcola();
-  f.onsubmit = async (e) => {
-    e.preventDefault(); const imp = numDec(f.importo.value);
-    if (!f.nome.value.trim() || !imp) return toast("Scrivi cosa e quanto hai pagato");
-    if (!f.al.value || f.al.value < f.dal.value) return toast("Metti quando scade");
-    const s = await Rac.get("spese"), lista = listaAbbonamenti(s);
-    const x = { ...a, id: a.id || nuovoId(), nome: f.nome.value.trim(), importo: Math.round(imp * 100) / 100, dal: f.dal.value || oggiIso(), al: f.al.value, mesi, avviso: avv() };
-    delete x.rinnovo; delete x.dalVecchio; delete x.prossimo; delete x.ogni; delete x.segna; delete x.attivo;
-    if (a.rinnovo) x.storico = [...(a.storico || []), { dal: a.dalVecchio || null, al: lista.find((y) => y.id === a.id)?.al || null, importo: lista.find((y) => y.id === a.id)?.importo ?? null }].filter((p) => p.al);
-    const ev = await collegaCalendario(x, datiScadenza(x));
-    s.abbonamenti = lista.some((y) => y.id === x.id) ? lista.map((y) => (y.id === x.id ? x : y)) : [...lista, x];
-    await Rac.set("spese", s); v.chiudi(); toast(a.rinnovo ? "Rinnovato" : "Salvato"); versoIphone([ev]); dopo();
-  };
-  $("#abb-rinnova", v) && ($("#abb-rinnova", v).onclick = () => { v.chiudi(); rinnovaAbbonamento(a); });
-  $("#abb-del", v) && ($("#abb-del", v).onclick = async () => {
-    if (!(await conferma(`Eliminare ${a.nome}?`, "Elimina", "Lo togli anche dal Calendario."))) return;
-    await collegaCalendario(a, null);
-    const s = await Rac.get("spese"); s.abbonamenti = listaAbbonamenti(s).filter((y) => y.id !== a.id); await Rac.set("spese", s); v.chiudi(); dopo();
+async function vistaAbbonamento(id) {
+  const l = await allineaAbbonamenti(), a = l.find((x) => x.id === id);
+  if (!a) { location.hash = "#/vita/spese"; return; }
+  const r = prossimoRinnovo(a), p = pianoOggi(a), pag = pagamentiAbb(a), speso = pag.reduce((t, x) => t + x.prezzo, 0);
+  const mesiAttivo = Math.max(0, Math.round((new Date(a.fine && a.fine < oggiIso() ? a.fine : oggiIso()) - new Date(inizioAbb(a))) / (864e5 * 30.44)));
+  const annoCorr = String(new Date().getFullYear()), quest = pag.filter((x) => x.data.startsWith(annoCorr)).reduce((t, x) => t + x.prezzo, 0);
+  app.innerHTML = `${testa(esc(a.nome), attivoAbb(a) ? `${euro(p.prezzo)} ${nomeCiclo(p.mesi)[2]}` : "Disdetto", "#/vita/spese")}
+    <section class="hero abb-hero"><div class="hm">${r ? (r.oggi ? "Si rinnova oggi" : "Prossimo rinnovo") : a.fine ? `Finito il ${dataIt(a.fine)}` : "—"}</div>
+      <div class="abb-mese">${r ? `${+r.data.slice(8)} ${MESI_L[+r.data.slice(5, 7) - 1]}<small>${giorniA(r.data) > 1 ? `tra ${giorniA(r.data)} giorni` : giorniA(r.data) === 1 ? "domani" : "oggi"} · ${euro(r.prezzo)}</small>` : "—"}</div>
+      <div class="abb-hero-righe"><span>Attivo dal ${dataIt(inizioAbb(a))}</span><span>${mesiAttivo >= 12 ? `${dec(mesiAttivo / 12, 1)} anni` : `${mesiAttivo} mes${mesiAttivo === 1 ? "e" : "i"}`}</span></div></section>
+    <div class="abb-numeri"><div><small>Al mese</small><b>${euro(alMese(a))}</b></div><div><small>Nel ${annoCorr}</small><b>${euro(quest)}</b></div><div><small>Dall'inizio</small><b>${euro(speso)}</b></div></div>
+    <div class="abb-azioni">${attivoAbb(a) ? `<button type="button" class="btn sec" id="abb-piano">Cambia piano</button><button type="button" class="btn sec" id="abb-iphone">Sull'iPhone</button><button type="button" class="btn sec" id="abb-disdici">Disdici</button>`
+      : `<button type="button" class="btn" id="abb-riattiva">Riattiva</button>`}</div>
+    <div class="sezione"><h2>Piani</h2></div>
+    <div class="abb-piani">${a.piani.slice().reverse().map((q, i, arr) => { const fine = i === 0 ? a.fine : piuGiorni(arr[i - 1].dal, -1);
+      return `<div class="abb-piano ${i === 0 && attivoAbb(a) ? "ora" : ""}"><span class="ap-punto"></span><div><b>${euro(q.prezzo)} ${nomeCiclo(q.mesi)[2]}</b><small>${nomeCiclo(q.mesi)[1]} · dal ${dataIt(q.dal)}${fine ? ` al ${dataIt(fine)}` : i === 0 ? " · in corso" : ""}</small></div></div>`; }).join("")}</div>
+    <div class="sezione"><h2>Pagamenti</h2><span class="muted small">${pag.length}</span></div>
+    <div class="lista abb-pag">${pag.slice().reverse().slice(0, 24).map((x) => `<div class="voce"><div class="corpo"><div class="tit">${dataIt(x.data)}</div><div class="sub">${nomeCiclo(x.mesi)[1]}</div></div><div class="dx-num"><b>${euro(x.prezzo)}</b></div></div>`).join("")}</div>
+    ${pag.length > 24 ? `<p class="small muted" style="margin:6px 4px">e altri ${pag.length - 24} pagamenti prima.</p>` : ""}
+    <button type="button" class="btn sec block" id="abb-mod" style="margin-top:16px">Modifica nome, avviso o date</button>`;
+  const salva = async (x, msg) => { const s = await Rac.get("spese"); s.abbonamenti = listaAbbonamenti(s).map((y) => (y.id === x.id ? x : y)); await Rac.set("spese", s); await allineaAbbonamenti(); toast(msg); vistaAbbonamento(id); };
+  $("#abb-piano") && ($("#abb-piano").onclick = () => cambiaPiano(a, (x) => { salva(x, "Piano cambiato: lo storico resta").then(() => versoIphoneAbb(x)); }));
+  $("#abb-iphone") && ($("#abb-iphone").onclick = () => icsAbbonamento(a));
+  $("#abb-disdici") && ($("#abb-disdici").onclick = async () => {
+    const r2 = prossimoRinnovo(a);
+    const d = await chiedi("Fino a quando resta attivo?", r2 ? piuGiorni(r2.data, -1) : oggiIso(), { tipo: "date", etichetta: "Disdici", aiuto: "Di solito fino al giorno prima del prossimo rinnovo. Lo storico resta." });
+    if (d) salva({ ...a, fine: d }, "Disdetto");
   });
+  $("#abb-riattiva") && ($("#abb-riattiva").onclick = () => cambiaPiano({ ...a, fine: null }, (x) => { salva({ ...x, fine: null }, "Riattivato").then(() => versoIphoneAbb(x)); }, true));
+  $("#abb-mod").onclick = () => modificaAbbonamento(a);
+}
+function nuovoAbbonamento() {
+  let mesi = 1;
+  const v = foglio(`<h3>Nuovo abbonamento ${xBtn}</h3><form id="fabb">
+    <label class="campo"><span>Cosa</span><input type="text" name="nome" placeholder="Es. iCloud" required autocomplete="off"></label>
+    <div class="ap-chips" id="abb-es" style="margin:-4px 0 12px">${["iCloud", "Netflix", "Spotify", "Disney+", "Amazon Prime", "DAZN", "Palestra", "Telefono"].map((t) => `<button type="button" class="chip" data-n="${t}">${t}</button>`).join("")}</div>
+    <div class="riga"><label class="campo"><span>Quanto paghi (€)</span><input type="text" name="prezzo" inputmode="decimal" placeholder="0,99" required></label>
+      <label class="campo"><span>Da quando</span><input type="date" name="dal" value="${oggiIso()}"></label></div>
+    <div class="campo"><span>Ogni quanto</span><div class="ap-chips" id="abb-ciclo">${CICLI_ABB.map(([m, n]) => `<button type="button" class="chip ${m === 1 ? "on" : ""}" data-m="${m}">${n}</button>`).join("")}</div></div>
+    <p class="small muted" id="abb-spiega" style="margin:-4px 4px 12px"></p>
+    ${avvisiChips(null)}
+    <button class="btn block">Salva</button></form>`);
+  const f = $("#fabb", v), avv = leggiAvvisi(v);
+  const spiega = () => { const a = { piani: [{ dal: f.dal.value || oggiIso(), prezzo: numDec(f.prezzo.value) || 0, mesi }] }, r = prossimoRinnovo(a); $("#abb-spiega", v).innerHTML = r ? `Si rinnova da solo: il prossimo è il <b>${dataIt(r.data)}</b>, poi ${nomeCiclo(mesi)[2] === "al mese" ? "ogni mese" : nomeCiclo(mesi)[2]}.` : ""; };
+  $("#abb-ciclo", v).onclick = (e) => { const b = e.target.closest("[data-m]"); if (!b) return; mesi = +b.dataset.m; $$("#abb-ciclo .chip", v).forEach((x) => x.classList.toggle("on", x === b)); spiega(); };
+  $("#abb-es", v).onclick = (e) => { const b = e.target.closest("[data-n]"); if (b) { f.nome.value = b.dataset.n; f.prezzo.focus(); } };
+  f.oninput = spiega; spiega();
+  f.onsubmit = async (e) => {
+    e.preventDefault(); const pr = numDec(f.prezzo.value); if (!f.nome.value.trim() || !pr) return toast("Scrivi cosa e quanto paghi");
+    const a = { id: nuovoId(), nome: f.nome.value.trim(), avviso: avv(), piani: [{ dal: f.dal.value || oggiIso(), prezzo: Math.round(pr * 100) / 100, mesi }] };
+    const s = await Rac.get("spese"); s.abbonamenti = [...listaAbbonamenti(s), a]; await Rac.set("spese", s);
+    v.chiudi(); await allineaAbbonamenti(); toast("Aggiunto: si rinnova da solo"); location.hash = "#/vita/spese/" + a.id; versoIphoneAbb(a);
+  };
+}
+/* nuovo piano da una data: il vecchio resta nello storico */
+function cambiaPiano(a, fatto, riattiva) {
+  const p = a.piani[a.piani.length - 1], r = prossimoRinnovo(a); let mesi = p.mesi;
+  const v = foglio(`<h3>${riattiva ? "Riattiva" : "Cambia piano"} · ${esc(a.nome)} ${xBtn}</h3><form id="fcp">
+    <div class="riga"><label class="campo"><span>Nuovo prezzo (€)</span><input type="text" name="prezzo" inputmode="decimal" value="${String(p.prezzo).replace(".", ",")}"></label>
+      <label class="campo"><span>Da quando</span><input type="date" name="dal" value="${riattiva ? oggiIso() : r?.data || oggiIso()}"></label></div>
+    <div class="campo"><span>Ogni quanto</span><div class="ap-chips" id="cp-ciclo">${CICLI_ABB.map(([m, n]) => `<button type="button" class="chip ${m === mesi ? "on" : ""}" data-m="${m}">${n}</button>`).join("")}</div></div>
+    <p class="small muted" style="margin:-4px 4px 12px">Il piano di prima (${euro(p.prezzo)} ${nomeCiclo(p.mesi)[2]}) resta nello storico.</p>
+    <button class="btn block">Salva</button></form>`);
+  $("#cp-ciclo", v).onclick = (e) => { const b = e.target.closest("[data-m]"); if (!b) return; mesi = +b.dataset.m; $$("#cp-ciclo .chip", v).forEach((x) => x.classList.toggle("on", x === b)); };
+  $("#fcp", v).onsubmit = (e) => {
+    e.preventDefault(); const pr = numDec(e.target.prezzo.value), dal = e.target.dal.value || oggiIso(); if (!pr) return toast("Prezzo?");
+    const piani = a.piani.filter((q) => q.dal < dal); piani.push({ dal, prezzo: Math.round(pr * 100) / 100, mesi });
+    v.chiudi(); fatto({ ...a, piani });
+  };
+}
+function modificaAbbonamento(a) {
+  const v = foglio(`<h3>${esc(a.nome)} ${xBtn}</h3><form id="fma">
+    <label class="campo"><span>Nome</span><input type="text" name="nome" value="${esc(a.nome)}" required></label>
+    <label class="campo"><span>Attivo dal</span><input type="date" name="dal" value="${esc(inizioAbb(a))}"></label>
+    ${a.fine ? `<label class="campo"><span>Disdetto, attivo fino al</span><input type="date" name="fine" value="${esc(a.fine)}"></label>` : ""}
+    ${avvisiChips(a.avviso)}
+    <button class="btn block">Salva</button><button type="button" class="btn danger block" id="ma-del" style="margin-top:8px">Elimina abbonamento e storico</button></form>`);
+  const f = $("#fma", v), avv = leggiAvvisi(v);
+  f.onsubmit = async (e) => {
+    e.preventDefault(); const piani = a.piani.map((q, i) => (i === 0 ? { ...q, dal: f.dal.value || q.dal } : q));
+    const x = { ...a, nome: f.nome.value.trim() || a.nome, piani, avviso: avv(), fine: f.fine ? f.fine.value || null : a.fine || null, _cal: "" };
+    const s = await Rac.get("spese"); s.abbonamenti = listaAbbonamenti(s).map((y) => (y.id === x.id ? x : y)); await Rac.set("spese", s);
+    v.chiudi(); await allineaAbbonamenti(); toast("Salvato"); vistaAbbonamento(a.id);
+  };
+  $("#ma-del", v).onclick = async () => {
+    if (!(await conferma(`Eliminare ${a.nome}?`, "Elimina", "Si cancella anche lo storico dei pagamenti."))) return;
+    await collegaCalendario(a, null);
+    const s = await Rac.get("spese"); s.abbonamenti = listaAbbonamenti(s).filter((y) => y.id !== a.id); await Rac.set("spese", s); v.chiudi(); location.hash = "#/vita/spese";
+  };
 }
 
 /* ================================================================== MEZZI (dentro la cartella di ogni mezzo) */

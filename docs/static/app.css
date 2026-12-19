@@ -1720,3 +1720,61 @@ button.voce { width: 100%; text-align: left; font: inherit; color: inherit; curs
 .abb-barra { height: 6px; border-radius: 3px; background: var(--fill); margin: 12px 0 8px; overflow: hidden; }
 .abb-barra i { display: block; height: 100%; background: var(--oro); border-radius: 3px; }
 .abb-date { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); }
+
+/* abbonamenti come un'app vera */
+.abb-hero .hm { color: var(--hero-muted); font-size: 12px; text-transform: uppercase; letter-spacing: .1em; }
+.abb-mese { font-family: var(--serif); font-size: 42px; margin: 4px 0 8px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; text-transform: capitalize; }
+.abb-mese small { font-family: var(--sans); font-size: 14px; color: var(--hero-muted); text-transform: none; }
+.abb-hero-righe { display: flex; justify-content: space-between; font-size: 13px; color: var(--hero-muted); gap: 10px; }
+.abb-voce { align-items: center; }
+.abb-iniz { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--c); color: #fff; font-family: var(--serif); font-size: 20px; font-weight: 700; }
+.abb-quando { text-align: right; min-width: 72px; }
+.abb-quando b { display: block; font-size: 15px; }
+.abb-quando small { font-size: 11.5px; color: var(--muted); }
+.abb-quando.presto b { color: var(--warn); }
+.abb-numeri { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.abb-numeri div { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px; text-align: center; }
+.abb-numeri small { display: block; color: var(--muted); font-size: 11.5px; }
+.abb-numeri b { font-family: var(--serif); font-size: 19px; }
+.abb-azioni { display: flex; gap: 8px; margin-bottom: 6px; }
+.abb-azioni .btn { flex: 1; padding-left: 8px; padding-right: 8px; }
+.abb-piani { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 6px 14px; }
+.abb-piano { display: flex; gap: 12px; padding: 10px 0; position: relative; }
+.abb-piano + .abb-piano { border-top: 1px solid var(--line); }
+.abb-piano .ap-punto { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--faint); margin-top: 4px; flex: none; }
+.abb-piano.ora .ap-punto { background: var(--ok); border-color: var(--ok); }
+.abb-piano b { display: block; }
+.abb-piano small { color: var(--muted); font-size: 12.5px; }
+
+/* esame a moduli: scheda da leggere */
+.es-scheda-testa { display: flex; gap: 16px; align-items: center; margin: 2px 0 14px; }
+.est-cerchio { --p: 0; width: 104px; height: 104px; border-radius: 50%; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(closest-side, var(--card) 79%, transparent 80% 100%), conic-gradient(var(--oro) calc(var(--p) * 1%), var(--fill) 0); }
+.est-cerchio b { font-family: var(--serif); font-size: 26px; line-height: 1; }
+.est-cerchio small { font-size: 11px; color: var(--muted); margin-top: 3px; }
+.est-info { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.est-info small { display: block; font-size: 11.5px; color: var(--muted); }
+.est-info b { font-size: 16px; }
+.est-pross { grid-column: 1 / -1; }
+.est-pross em { display: block; font-style: normal; font-size: 13px; color: var(--accent); font-weight: 600; }
+.pz-modulo { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 4px 12px 6px; margin-bottom: 10px; }
+.pz-mod-testa { display: flex; align-items: baseline; gap: 8px; padding: 10px 0 6px; border-bottom: 1px solid var(--line); }
+.pz-mod-testa b { font-family: var(--serif); font-size: 18px; }
+.pz-mod-testa span { color: var(--muted); font-size: 12.5px; flex: 1; }
+.pz-mod-testa em { font-style: normal; font-family: var(--serif); font-size: 20px; color: var(--ok); }
+.pz-riga { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 2px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; position: relative; }
+.pz-riga + .pz-riga { border-top: 1px dashed var(--line); }
+.pz-punto { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line2, var(--faint)); display: grid; place-items: center; flex: none; }
+.pz-punto .ico { width: 14px; height: 14px; color: #fff; }
+.pz-riga.fatto .pz-punto { background: var(--ok); border-color: var(--ok); }
+.pz-riga.prossimo .pz-punto { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+.pz-nome { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pz-nome small { color: var(--muted); font-size: 12.5px; }
+.pz-riga.prossimo .pz-nome small { color: var(--accent); font-weight: 600; }
+.pz-esito { font-family: var(--serif); font-size: 20px; font-weight: 700; color: var(--ok); min-width: 36px; text-align: right; }
+.pz-dafare { font-size: 12px; color: var(--muted); background: var(--fill); padding: 3px 9px; border-radius: 999px; }
+/* editor: etichette su voto, data e ora */
+.pz-campi { display: grid; grid-template-columns: 1fr 1.25fr .9fr; gap: 6px; margin-top: 6px; }
+.pz-campi label { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pz-campi small { font-size: 11px; color: var(--muted); font-weight: 600; margin-left: 2px; }
+.pz-campi input, .pz-campi select { width: 100%; min-width: 0; }
