@@ -1660,7 +1660,7 @@ async function vistaCartella(id) {
   const docs = await api(`/api/documenti?cartella=${id}`);
   const figli = S.figli[id] || [];
   const perc = percorso(id);
-  const indietro = perc.length > 1 ? `#/c/${perc[perc.length - 2].id}` : "#/";
+  const indietro = perc.length > 1 ? `#/c/${perc[perc.length - 2].id}` : "#/cartelle";
   app.innerHTML = `
     <div class="top"><a class="iconbtn" href="${indietro}" aria-label="Indietro">‹</a>
       <h1 style="font-size:26px"><span class="icona-titolo">${esc(c.icona)}</span> ${esc(c.nome)}</h1>
@@ -3445,12 +3445,12 @@ function modificaEsame(x, dopo) {
   const v = foglio(`<h3>${nuovo ? "Nuovo esame" : esc(x.titolo)} ${xBtn}</h3><form id="fs" novalidate>
     <label class="campo"><span>Materia</span><input type="text" name="titolo" value="${esc(x.titolo || "")}" required placeholder="Es. Analisi 1" autocomplete="off"></label>
     <div class="campo"><span>Com'è fatto l'esame</span><div class="segmento tre" id="valutazione" role="group">
-      <button type="button" data-val="voto">Unico</button><button type="button" data-val="moduli">A moduli</button><button type="button" data-val="idoneita">Idoneità</button></div></div>
+      <button type="button" data-val="voto">Unico</button><button type="button" data-val="moduli">A moduli</button><button type="button" data-val="idoneita">Idoneità</button></div><p class="aiuto-mod" id="spiega-tipo" style="margin:8px 2px 0"></p></div>
     <div id="classico">
       <label class="campo cfu-campo"><span>Crediti (CFU)</span><input type="number" name="cfu" inputmode="numeric" min="1" max="60" value="${e.esito ? 6 : e.cfu ?? 6}"></label>
       <div class="campo"><span>Voto</span><div class="voti" id="voti" role="radiogroup" aria-label="Voto">${VOTI.map((s) => `<button type="button" role="radio" data-voto="${s}" class="${s === "" ? "da-fare" : s === "30L" ? "lode" : ""}">${s === "" ? "Da fare" : s === "30L" ? "30 L" : s}</button>`).join("")}</div></div>
     </div>
-    <div id="blocco-moduli"><p class="aiuto-mod">Ogni modulo ha i suoi crediti e il suo voto. Se un modulo è stato spezzato, toccalo e scegli <b>Dividi in parti</b>. Metti data e ora di ogni parziale: lo trovi nel Calendario${calAutomatico() ? " e in quello dell'iPhone" : ""}.</p>
+    <div id="blocco-moduli"><p class="aiuto-mod">Metti data e ora di ogni parziale da fare: lo trovi nel Calendario${calAutomatico() ? " e in quello dell'iPhone" : ""}.</p>
       <div id="lista-moduli"></div>
       <button type="button" class="btn sec block" id="agg-modulo">${svg("piu")} Aggiungi un modulo</button>
       <div id="tot-moduli" class="totale-moduli" aria-live="polite"></div></div>
@@ -3489,28 +3489,29 @@ function modificaEsame(x, dopo) {
     });
   };
   const disegnaModuli = () => {
-    $("#lista-moduli", v).innerHTML = moduli.map((m, i) => `<div class="modulo" data-app="${m.parti?.length ? "" : m.app || ""}">
-      <div class="mod-testa"><input type="text" data-k="nome" value="${esc(m.nome || `Modulo ${i + 1}`)}" aria-label="Nome del modulo">
-        ${m.parti?.length ? `<span class="mini-cfu fisso">${m.parti.reduce((t, q) => t + (q.cfu || 2), 0)}<small>CFU</small></span>`
-          : `<label class="mini-cfu"><input type="number" data-k="cfu" inputmode="numeric" min="1" max="30" value="${m.cfu || 6}" aria-label="Crediti del modulo"><small>CFU</small></label>`}
-        ${moduli.length > 1 ? `<button type="button" class="mod-x" data-togli="${i}" aria-label="Togli ${esc(m.nome || "modulo")}">${svg("cestino")}</button>` : ""}</div>
-      ${m.parti?.length ? `<div class="parti">${m.parti.map((q, j) => `<div class="parte" data-app="${q.app || ""}">
-          <div class="riga"><input type="text" data-p="nome" value="${esc(q.nome || `Parte ${j + 1}`)}" aria-label="Nome della parte">
-            <label class="mini-cfu"><input type="number" data-p="cfu" inputmode="numeric" min="1" max="30" value="${q.cfu || 2}" aria-label="Crediti della parte"><small>CFU</small></label>
-            ${m.parti.length > 1 ? `<button type="button" class="mod-x" data-togli-parte="${i}:${j}" aria-label="Togli ${esc(q.nome || "parte")}">✕</button>` : ""}</div>
-          <div class="pz-campi"><label class="pz-voto"><small>Voto</small><select data-p="voto" aria-label="Voto">${opz(votoA(q))}</select></label>
-            <label><small>Data</small><input type="date" data-p="data" value="${esc(q.data || "")}" aria-label="Data della ${esc(q.nome || "parte")}"></label>
-            <label><small>Ora</small><input type="time" data-p="ora" value="${esc(q.ora || "")}" aria-label="Ora della ${esc(q.nome || "parte")}"></label></div></div>`).join("")}
-        <div class="mod-azioni"><button type="button" class="link-btn" data-agg-parte="${i}">＋ Aggiungi parte</button><button type="button" class="link-btn" data-unisci="${i}">Non dividere</button></div></div>`
-      : `<div class="pz-campi"><label class="pz-voto"><small>Voto</small><select data-k="voto" aria-label="Voto del modulo">${opz(votoA(m))}</select></label>
-          <label><small>Data</small><input type="date" data-k="data" value="${esc(m.data || "")}" aria-label="Data del modulo"></label>
-          <label><small>Ora</small><input type="time" data-k="ora" value="${esc(m.ora || "")}" aria-label="Ora del modulo"></label></div>
-        <button type="button" class="link-btn dividi" data-dividi="${i}">Dividi in parti</button>`}
+    const campiEsito = (x, k) => `<div class="pz-campi"><label class="pz-voto"><small>Voto</small><select data-${k}="voto" aria-label="Voto">${opz(votoA(x))}</select></label>
+          <label><small>Data</small><input type="date" data-${k}="data" value="${esc(x.data || "")}" aria-label="Data"></label>
+          <label><small>Ora</small><input type="time" data-${k}="ora" value="${esc(x.ora || "")}" aria-label="Ora"></label></div>`;
+    $("#lista-moduli", v).innerHTML = moduli.map((m, i) => `<div class="modulo ed-mod" data-app="${m.parti?.length ? "" : m.app || ""}">
+      <div class="ed-testa"><span class="ed-num">${i + 1}</span><b>Modulo ${i + 1}</b>${moduli.length > 1 ? `<button type="button" class="ed-togli" data-togli="${i}">${svg("cestino")} Togli</button>` : ""}</div>
+      <div class="ed-griglia"><label class="ed-campo ed-largo"><small>Nome del modulo</small><input type="text" data-k="nome" value="${esc(m.nome || `Modulo ${i + 1}`)}" placeholder="Es. Meccanica"></label>
+        <label class="ed-campo"><small>Crediti</small>${m.parti?.length ? `<span class="ed-fisso">${m.parti.reduce((t, q) => t + (q.cfu || 2), 0)} CFU</span>`
+          : `<input type="number" data-k="cfu" inputmode="numeric" min="1" max="30" value="${m.cfu || 6}" aria-label="Crediti del modulo">`}</label></div>
+      ${m.parti?.length ? `<div class="ed-sotto">Diviso in ${m.parti.length} parti <i>(i crediti del modulo sono la somma delle parti)</i></div>
+        <div class="parti">${m.parti.map((q, j) => `<div class="parte ed-parte" data-app="${q.app || ""}">
+          <div class="ed-testa piccola"><span class="ed-num">${i + 1}.${j + 1}</span><b>Parte ${j + 1}</b>${m.parti.length > 1 ? `<button type="button" class="ed-togli" data-togli-parte="${i}:${j}">✕ Togli</button>` : ""}</div>
+          <div class="ed-griglia"><label class="ed-campo ed-largo"><small>Nome della parte</small><input type="text" data-p="nome" value="${esc(q.nome || `Parte ${j + 1}`)}"></label>
+            <label class="ed-campo"><small>Crediti</small><input type="number" data-p="cfu" inputmode="numeric" min="1" max="30" value="${q.cfu || 2}" aria-label="Crediti della parte"></label></div>
+          ${campiEsito(q, "p")}</div>`).join("")}</div>
+        <div class="ed-azioni"><button type="button" class="chip" data-agg-parte="${i}">＋ Aggiungi una parte</button><button type="button" class="chip" data-unisci="${i}">Non è diviso in parti</button></div>`
+      : `${campiEsito(m, "k")}
+        <button type="button" class="ed-dividi" data-dividi="${i}">Il modulo è diviso in parziali? <b>Dividilo in parti</b></button>`}
       <div class="mod-voto"></div></div>`).join("");
     totale();
   };
   const mostra = () => {
     $$("#valutazione button", v).forEach((b) => b.classList.toggle("on", b.dataset.val === tipo));
+    $("#spiega-tipo", v) && ($("#spiega-tipo", v).innerHTML = { voto: "Un solo esame, con un voto.", moduli: "Più moduli, ognuno con i suoi crediti e il suo voto. Se un modulo si dà in più parziali, dividilo in parti: ognuna ha voto, data e ora.", idoneita: "Senza voto: superato o no (es. inglese, laboratori)." }[tipo]);
     $("#classico", v).hidden = tipo !== "voto"; $("#blocco-moduli", v).hidden = tipo !== "moduli"; $("#blocco-idoneita", v).hidden = tipo !== "idoneita";
     $$("#voti button", v).forEach((b) => { b.classList.toggle("on", b.dataset.voto === voto); b.setAttribute("aria-checked", b.dataset.voto === voto); });
     const daFare = tipo === "voto" ? voto === "" : tipo === "idoneita" ? f.esito.value === "da fare" : !esameCalcolato({ moduli }).completo;
