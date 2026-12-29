@@ -1778,3 +1778,28 @@ button.voce { width: 100%; text-align: left; font: inherit; color: inherit; curs
 .pz-campi label { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .pz-campi small { font-size: 11px; color: var(--muted); font-weight: 600; margin-left: 2px; }
 .pz-campi input, .pz-campi select { width: 100%; min-width: 0; }
+
+/* editor degli esami a moduli: ogni modulo e ogni parte con titolo e campi etichettati */
+.ed-mod { padding: 12px 12px 10px !important; }
+.ed-testa { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.ed-testa b { font-family: var(--serif); font-size: 18px; flex: 1; }
+.ed-testa.piccola b { font-family: var(--sans); font-size: 14.5px; }
+.ed-num { min-width: 26px; height: 26px; padding: 0 6px; border-radius: 13px; background: var(--oro-soft); color: var(--oro); font-weight: 700; font-size: 12.5px; display: grid; place-items: center; }
+.ed-togli { border: 0; background: none; color: var(--danger); font: inherit; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; padding: 4px 2px; }
+.ed-togli .ico { width: 15px; height: 15px; }
+.ed-griglia { display: grid; grid-template-columns: 1fr 92px; gap: 8px; }
+.ed-campo { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ed-campo small { font-size: 11px; color: var(--muted); font-weight: 600; margin-left: 2px; }
+.ed-campo input { width: 100%; min-width: 0; }
+.ed-fisso { min-height: 40px; display: flex; align-items: center; padding: 0 10px; border-radius: 10px; background: var(--fill); font-weight: 700; font-size: 14px; }
+.ed-sotto { margin: 12px 2px 8px; font-size: 13px; font-weight: 600; }
+.ed-sotto i { font-weight: 400; color: var(--muted); font-style: normal; }
+.ed-parte { background: var(--card2, var(--fill)); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+.parte.ed-parte + .parte.ed-parte { border-top: 1px solid var(--line); padding-top: 10px; }
+.ed-azioni { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ed-dividi { margin-top: 10px; width: 100%; text-align: left; border: 1px dashed var(--line2, var(--line)); background: none; border-radius: 10px; padding: 9px 12px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
+.ed-dividi b { color: var(--accent); }
+.ed-mod .mod-voto:not(:empty) { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.pz-campi { grid-template-columns: 1fr 1fr; }
+.pz-campi .pz-voto { grid-column: 1 / -1; }
+.ed-mod .parti { padding-left: 0; border-left: 0; }
